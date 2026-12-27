@@ -204,3 +204,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:400 14px/1.5 var(--sans);ba
 .media{height:clamp(236px,34vh,400px);height:clamp(236px,34dvh,400px)}
 .now h1{font-size:24px}
 .go{grid-template-columns:minmax(0,1fr) auto}.go .btn+.btn{width:auto;font-size:15px;padding-inline:16px}
+
+/* change the plan, and what lies aside */
+.change .list li{position:relative}.change .ex{padding-right:78px}
+.sq.ring{position:absolute;right:14px;top:50%;margin-top:-26px;width:52px;height:52px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink);background:#000}
+.off .pic,.off h3,.off .val{opacity:.55}

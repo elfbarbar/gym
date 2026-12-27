@@ -75,7 +75,8 @@ window.GymStore = (() => {
   const list = kind => Object.values(data[kind]);
   return {
     start, backup, restore, solo, on: f => { hear.add(f); return () => hear.delete(f); }, get state() { return state; }, get open() { return Object.keys(open).length; },
-    exercises: day => list('exercises').filter(e => !day || e.day === day).sort((a, b) => (a.day === b.day ? a.order - b.order : a.day === 'push' ? -1 : 1)),
+    // with a day: what is in the plan. Exercises put aside (off) come only with all, or without a day
+    exercises: (day, all) => list('exercises').filter(e => !day || (e.day === day && (all || !e.off))).sort((a, b) => (a.day === b.day ? a.order - b.order : a.day === 'push' ? -1 : 1)),
     exercise: id => data.exercises[id], workouts: () => list('workouts').sort((a, b) => a.start - b.start), workout: id => data.workouts[id],
     live: () => list('workouts').filter(w => !w.end).sort((a, b) => b.start - a.start)[0] || null,
     putExercise: e => put('exercises', e.id, e), dropExercise: id => put('exercises', id, null), putWorkout: w => put('workouts', w.id, w), dropWorkout: id => put('workouts', id, null)

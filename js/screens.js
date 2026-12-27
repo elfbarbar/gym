@@ -10,7 +10,7 @@ window.Screens = (() => {
   function today() {
     const el = h('div', {}), exs = S.exercises(), ws = S.workouts(), live = S.live();
     if (!exs.length) return { el: h('div', {}, empty()) };
-    const day = live?.day || L.nextDay(ws), other = day === 'push' ? 'pull' : 'push', coach = L.coach(exs, ws, GymLib, now()), week = L.week(ws, now()), rank = L.rank(exs, ws), list = S.exercises(day);
+    const day = live?.day || L.nextDay(ws), other = day === 'push' ? 'pull' : 'push', coach = L.coach(exs.filter(e => !e.off), ws, GymLib, now()), week = L.week(ws, now()), rank = L.rank(exs, ws), list = S.exercises(day);
     const host = h('div', {}), need = {}; for (const e of list) { const m = lib(e)?.muscles; m?.secondary.forEach(k => need[k] ??= .3); m?.primary.forEach(k => need[k] = 1); }
     let tired = false; const load = L.muscles(ws, exs, GymLib, now()), has = Object.values(load).some(v => v > .05);
     const legend = h('button', { class: 'chip', 'aria-label': 'Ansicht der Figur wechseln', onclick: () => { tired = !tired; legend.textContent = tired ? 'Rot: noch müde' : 'Rot: heute dran'; UI.stage?.heat(tired ? load : need); } }, 'Rot: heute dran');
@@ -45,15 +45,24 @@ window.Screens = (() => {
   }
 
   // ---------- plan
+  // An exercise can be put aside: it leaves the plan and the training, and keeps its weights and history
+  function aside(e, off) { const x = { ...S.exercise(e.id) }; if (off) x.off = true; else { delete x.off; x.order = Math.max(0, ...S.exercises(x.day).map(k => k.order)) + 1; } S.putExercise(x); return x; }
   function plan() {
     const el = h('div', {}); if (!S.exercises().length) return { el: h('div', {}, empty()) };
-    let day = local.get('day', 'push'); const ws = done(), tabs = h('div', { class: 'days', role: 'tablist' }), list = h('ul', { class: 'list' });
+    let day = local.get('day', 'push'), change = false; const ws = done(), tabs = h('div', { class: 'days', role: 'tablist' }), list = h('ul', { class: 'list' }), rest = h('div', {}), tool = h('button', { class: 'btn line', onclick: () => { change = !change; fill(); } });
+    const row = e => {
+      const l = L.lastSets(e.id, ws), sp = h('span', { class: 'spark' }); sp.append(...parse(GymChart.spark(e)));
+      const swap = h('button', { class: 'sq ring', 'aria-label': e.name + (e.off ? ' in den Plan holen' : ' beiseitelegen'), onclick: () => { const was = S.exercise(e.id); aside(e, !e.off); fill(); toast(e.off ? `${e.name} ist wieder im Plan.` : `${e.name} liegt beiseite.`, 'Rückgängig', () => { S.putExercise(was); fill(); }); } }, icon(e.off ? 'plus' : 'minus'));
+      return h('li', { class: e.off ? 'off' : '' }, h('a', { class: 'ex', href: '#uebung-' + e.id }, pic(e.motion, '_s'), h('div', {}, h('h3', {}, e.name), h('p', { class: 'soft small' }, l ? `Zuletzt ${l.sets.map(s => s.reps).join(', ')} Wdh.` : muscles(lib(e)?.muscles.primary))), h('div', { class: 'val' }, weight(e), change ? null : sp)), change ? swap : null);
+    };
     const fill = () => {
       tabs.replaceChildren(...['push', 'pull'].map(d => h('button', { role: 'tab', 'aria-selected': String(d === day), onclick: () => { day = d; local.set('day', d); fill(); scrollTo(0, 0); } }, DAY[d], h('sup', {}, String(S.exercises(d).length)))));
-      list.replaceChildren(...S.exercises(day).map(e => { const l = L.lastSets(e.id, ws), sp = h('span', { class: 'spark' }); sp.append(...parse(GymChart.spark(e)));
-        return h('li', {}, h('a', { class: 'ex', href: '#uebung-' + e.id }, pic(e.motion, '_s'), h('div', {}, h('h3', {}, e.name), h('p', { class: 'soft small' }, l ? `Zuletzt ${l.sets.map(s => s.reps).join(', ')} Wdh.` : muscles(lib(e)?.muscles.primary))), h('div', { class: 'val' }, weight(e), sp))); }));
+      const all = S.exercises(day, true), off = all.filter(e => e.off), on = all.filter(e => !e.off); el.classList.toggle('change', change);
+      list.replaceChildren(...on.map(row)); if (!on.length) list.append(h('li', { class: 'pad soft', style: 'padding-block:20px' }, 'Gerade liegen alle Übungen beiseite.'));
+      rest.replaceChildren(...(off.length ? [h('div', { class: 'pad head' }, h('h2', {}, 'Beiseite'), h('span', { class: 'soft small' }, `${off.length} ${off.length === 1 ? 'Übung' : 'Übungen'}`)), h('ul', { class: 'list' }, off.map(row))] : []));
+      tool.replaceChildren(change ? 'Fertig' : 'Plan bearbeiten'); tool.className = change ? 'btn' : 'btn line';
     };
-    fill(); el.append(tabs, list, h('div', { class: 'pad stack', style: 'padding-top:22px' }, h('button', { class: 'btn line', onclick: () => edit(null, day) }, icon('plus'), 'Übung hinzufügen'))); return { el };
+    fill(); el.append(tabs, list, h('div', { class: 'pad stack', style: 'padding-top:22px' }, tool, h('button', { class: 'btn line', onclick: () => edit(null, day) }, icon('plus'), 'Übung hinzufügen')), rest); return { el, update: fill };
   }
   const parse = html => { const t = document.createElement('template'); t.innerHTML = html; return [...t.content.childNodes]; };       // spark() returns a drawing made of numbers only
 
@@ -96,6 +105,7 @@ window.Screens = (() => {
       climb?.update(e, { workouts: ws }); 
     }
     const note = h('textarea', { id: 'note', placeholder: 'Sitzhöhe 4, Griff außen …', 'aria-label': 'Notiz' }); note.value = e.note || ''; note.addEventListener('change', () => { e = { ...S.exercise(id), note: note.value.trim() }; S.putExercise(e); toast('Notiz gespeichert.'); });
+    const park = h('button', { class: 'btn line', onclick: () => { e = aside(e, !e.off); state(); toast(e.off ? 'Liegt beiseite. Du findest sie unten im Plan.' : 'Wieder im Plan.'); } }), state = () => { park.textContent = e.off ? 'Wieder in den Plan' : 'Aus dem Plan beiseitelegen'; }; state();
     const guide = l ? [
       h('section', { class: 'b' }, h('h2', {}, 'Darauf achten'), h('ul', { class: 'mist' }, l.mistakes.map(m => h('li', {}, h('p', { class: 'yes' }, svg(V), h('span', {}, m.right)), h('p', { class: 'no' }, svg(X), h('span', {}, m.wrong)))))),
       h('section', { class: 'b' }, h('h2', {}, 'Einstellen'), h('ul', { class: 'steps' }, l.setup.map((t, i) => h('li', {}, h('span', { class: 'num' }, String(i + 1)), h('span', {}, t))))),
@@ -107,21 +117,21 @@ window.Screens = (() => {
     const el = h('div', {}, h('div', { class: 'bar' }, h('button', { class: 'sq', 'aria-label': 'Zurück', onclick: () => history.length > 1 && App.came ? history.back() : go('plan') }, icon('back')), h('button', { class: 'sq', 'aria-label': 'Übung bearbeiten', onclick: () => edit(e, e.day) }, icon('more'))),
       h('div', { class: 'detail' }, h('div', { class: 'left' }, play.box), h('div', { class: 'right' }, h('div', { class: 'title' }, title, sub), w.el, tip, guide,
         h('section', { class: 'b' }, h('h2', {}, 'Dein Aufstieg'), climbBox), ws.some(x => x.sets.some(s => s.ex === id)) ? h('section', { class: 'b' }, h('h2', {}, 'Deine Sätze'), setsBox) : null, extra,
-        h('section', { class: 'b' }, h('h2', {}, 'Notiz'), note))));
-    return { el, enter() { play.begin(); climb = GymChart.climb(climbBox, e, { workouts: ws }); if (setsBox.isConnected) sets = GymChart.sets(setsBox, e, ws); }, update() { const x = S.exercise(id); if (!x || w.dirty) return; e = x; title.textContent = x.name; w.set(x); if (document.activeElement !== note) note.value = x.note || ''; side(); }, leave() { climb?.destroy?.(); sets?.destroy?.(); if (note.value.trim() !== (S.exercise(id)?.note || '') && S.exercise(id)) S.putExercise({ ...S.exercise(id), note: note.value.trim() }); } };
+        h('section', { class: 'b' }, h('h2', {}, 'Notiz'), note), h('section', { class: 'b' }, park))));
+    return { el, enter() { play.begin(); climb = GymChart.climb(climbBox, e, { workouts: ws }); if (setsBox.isConnected) sets = GymChart.sets(setsBox, e, ws); }, update() { const x = S.exercise(id); if (!x || w.dirty) return; e = x; title.textContent = x.name; w.set(x); state(); if (document.activeElement !== note) note.value = x.note || ''; side(); }, leave() { climb?.destroy?.(); sets?.destroy?.(); if (note.value.trim() !== (S.exercise(id)?.note || '') && S.exercise(id)) S.putExercise({ ...S.exercise(id), note: note.value.trim() }); } };
   }
   const plates = list => { const H = { 25: 84, 20: 78, 15: 66, 10: 54, 5: 42, 2.5: 34, 1.25: 28 }; let x = 40, s = '<rect x="0" y="43" width="38" height="6" fill="#aaa7a0"/><rect x="34" y="36" width="5" height="20" fill="#f6f4ef"/>'; for (const p of list) { const g = H[p] || 40, w = p >= 15 ? 13 : 9; s += `<rect x="${x}" y="${46 - g / 2}" width="${w}" height="${g}" rx="2.500" fill="#000" stroke="#f6f4ef" stroke-width="1.500"/>`; for (let i = 3; i < w - 1; i += 2.4) s += `<path d="M${x + i} ${50 - g / 2}V${42 + g / 2}" stroke="#f6f4ef" stroke-width="${i < 6 ? 1.3 : .6}"/>`; x += w + 2; } s += `<rect x="${x + 1}" y="43" width="26" height="6" fill="#aaa7a0"/>`; return svg(`<svg viewBox="0 0 ${x + 30} 92" style="height:92px;max-width:100%;margin-top:8px" aria-hidden="true">${s}</svg>`); };
 
   // add or change an exercise
   function edit(e, day) {
-    const fresh = !e, x = e ? { ...e } : { id: '', name: '', day, order: Math.max(0, ...S.exercises(day).map(k => k.order)) + 1, pair: false, kg: null, since: null, step: 2.5, motion: null, note: '', history: [] };
+    const fresh = !e, x = e ? { ...e } : { id: '', name: '', day, order: Math.max(0, ...S.exercises(day, true).map(k => k.order)) + 1, pair: false, kg: null, since: null, step: 2.5, motion: null, note: '', history: [] };
     return sheet(fresh ? 'Neue Übung' : 'Übung bearbeiten', close => {
       const name = h('input', { type: 'text', id: 'ename', value: x.name, maxlength: 60, autocomplete: 'off' }), bad = h('p', { class: 'red small', role: 'alert' });
       const opts = (list, get, set) => { const r = h('div', { class: 'row', role: 'radiogroup' }); const f = () => r.replaceChildren(...list.map(([v, t]) => h('button', { class: 'chip', type: 'button', role: 'radio', 'aria-checked': String(get() === v), onclick: () => { set(v); f(); } }, t))); f(); return r; };
       const motions = Object.keys(GymLib), pick = h('div', { class: 'pick' }), drawP = () => pick.replaceChildren(...[...motions, null].map(m => h('button', { type: 'button', 'aria-pressed': String(x.motion === m), onclick: () => { x.motion = m; if (!name.value && m) name.value = NAMES[m] || ''; drawP(); } }, m ? pic(m, '_s') : h('div', { style: 'aspect-ratio:5/6;display:grid;place-items:center' }, 'keine'), m ? NAMES[m] : 'Ohne Bild'))); drawP();
       const hist = h('ul', { class: 'hist' }), drawH = () => hist.replaceChildren(...x.history.map((k, i) => h('li', {}, h('s', {}, L.kg(x, k.kg)), h('span', { class: 'row' }, k.at ? h('span', { class: 'soft small', style: 'font-family:var(--sans);font-weight:400' }, 'seit ' + new Date(k.at).toLocaleDateString('de-DE')) : null, h('button', { type: 'button', class: 'sq', 'aria-label': L.kg(x, k.kg) + ' entfernen', onclick: () => { x.history = x.history.filter((_, j) => j !== i); drawH(); } }, icon('close')))))); drawH();
       const move = d => { const all = S.exercises(x.day), i = all.findIndex(k => k.id === x.id), j = i + d; if (i < 0 || j < 0 || j >= all.length) return; [all[i], all[j]] = [all[j], all[i]]; all.forEach((k, n) => { if (k.order !== n + 1) S.putExercise({ ...k, order: n + 1 }); }); x.order = j + 1; toast(`Jetzt an Stelle ${j + 1}.`); };
-      const save = () => { x.name = name.value.trim(); if (!x.name) { bad.textContent = 'Gib der Übung einen Namen.'; name.focus(); return; } if (fresh) { let b = slug(x.name), n = 2, i = b; while (S.exercise(i)) i = b + '_' + n++; x.id = i; } else if (x.day !== e.day) x.order = Math.max(0, ...S.exercises(x.day).map(k => k.order)) + 1; S.putExercise(x); close(); if (fresh) go('uebung-' + x.id); else App.draw(); };
+      const save = () => { x.name = name.value.trim(); if (!x.name) { bad.textContent = 'Gib der Übung einen Namen.'; name.focus(); return; } if (fresh) { let b = slug(x.name), n = 2, i = b; while (S.exercise(i)) i = b + '_' + n++; x.id = i; } else if (x.day !== e.day) x.order = Math.max(0, ...S.exercises(x.day, true).map(k => k.order)) + 1; S.putExercise(x); close(); if (fresh) go('uebung-' + x.id); else App.draw(); };
       return h('form', { class: 'stack', style: 'gap:20px', onsubmit: ev => { ev.preventDefault(); save(); } }, h('label', { class: 'f' }, 'Name', name), bad, h('label', { class: 'f' }, 'Tag', opts([['push', 'Push'], ['pull', 'Pull']], () => x.day, v => x.day = v)), h('label', { class: 'f' }, 'Gewicht zählt', opts([[false, 'Gesamt'], [true, 'Pro Seite (2 ×)']], () => !!x.pair, v => x.pair = v)), h('label', { class: 'f' }, 'Schritt', opts([1, 1.25, 2.5, 5, 7].map(v => [v, L.fmt(v)]), () => x.step, v => x.step = v)),
         fresh ? null : h('div', { class: 'row' }, h('button', { class: 'btn line', type: 'button', onclick: () => move(-1) }, icon('up'), 'Früher'), h('button', { class: 'btn line', type: 'button', onclick: () => move(1) }, icon('down'), 'Später')),
         x.history.length ? h('div', { class: 'f' }, h('p', { class: 'soft small', style: 'margin-bottom:4px' }, 'Frühere Gewichte'), hist) : null, h('div', {}, h('p', { class: 'soft small', style: 'margin-bottom:8px' }, '3D-Anleitung'), pick), h('div', { class: 'stack', style: 'position:sticky;bottom:-28px;background:linear-gradient(#0000,var(--panel) 22%);padding:20px 0 24px' }, h('button', { class: 'btn', type: 'submit' }, 'Speichern')),
