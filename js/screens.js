@@ -53,16 +53,29 @@ window.Screens = (() => {
     const row = e => {
       const l = L.lastSets(e.id, ws), sp = h('span', { class: 'spark' }); sp.append(...parse(GymChart.spark(e)));
       const swap = h('button', { class: 'sq ring', 'aria-label': e.name + (e.off ? ' in den Plan holen' : ' beiseitelegen'), onclick: () => { const was = S.exercise(e.id); aside(e, !e.off); fill(); toast(e.off ? `${e.name} ist wieder im Plan.` : `${e.name} liegt beiseite.`, 'Rückgängig', () => { S.putExercise(was); fill(); }); } }, icon(e.off ? 'plus' : 'minus'));
-      return h('li', { class: e.off ? 'off' : '' }, h('a', { class: 'ex', href: '#uebung-' + e.id }, pic(e.motion, '_s'), h('div', {}, h('h3', {}, e.name), h('p', { class: 'soft small' }, l ? `Zuletzt ${l.sets.map(s => s.reps).join(', ')} Wdh.` : muscles(lib(e)?.muscles.primary))), h('div', { class: 'val' }, weight(e), change ? null : sp)), change ? swap : null);
+      const grip = change && !e.off ? h('button', { class: 'sq grip', 'aria-label': `${e.name} verschieben, mit Pfeiltasten oder ziehen` }, svg('<svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg>')) : null, li = h('li', { class: e.off ? 'off' : '', 'data-id': e.id }); if (grip) drag(li, grip);
+      li.append(...[grip, h('a', { class: 'ex', href: '#uebung-' + e.id }, pic(e.motion, '_s'), h('div', {}, h('h3', {}, e.name), h('p', { class: 'soft small' }, l ? `Zuletzt ${l.sets.map(s => s.reps).join(', ')} Wdh.` : muscles(lib(e)?.muscles.primary))), h('div', { class: 'val' }, weight(e), change ? null : sp)), change ? swap : null].filter(Boolean)); return li;
     };
+    // the order: hold the three lines and pull. What is on the screen when the finger lifts is saved
+    const store = () => { [...list.children].forEach((li, i) => { const e = S.exercise(li.dataset.id); if (e && e.order !== i + 1) S.putExercise({ ...e, order: i + 1 }); }); S.exercises(day, true).filter(e => e.off).forEach((e, i) => { const n = list.children.length + 1 + i; if (e.order !== n) S.putExercise({ ...e, order: n }); }); };
+    function drag(li, grip) {
+      let y0 = 0, y = 0, on = false, raf = 0;
+      const place = () => { li.style.transform = 'none'; const top = li.getBoundingClientRect().top; li.style.transform = `translateY(${y - y0 - top}px)`; };
+      const step = () => { if (!on) return; const edge = y < 130 ? -9 : y > innerHeight - 150 ? 9 : 0; if (edge) scrollBy(0, edge); place(); const mid = li.getBoundingClientRect().top + li.offsetHeight / 2, up = li.previousElementSibling, down = li.nextElementSibling, half = k => { const r = k.getBoundingClientRect(); return r.top + r.height / 2; }; if (up && mid < half(up)) { up.before(li); GymSound.tap(); place(); } else if (down && mid > half(down)) { down.after(li); GymSound.tap(); place(); } raf = requestAnimationFrame(step); };
+      grip.addEventListener('pointerdown', ev => { if (ev.button) return; ev.preventDefault(); on = true; y = ev.clientY; y0 = y - li.getBoundingClientRect().top; li.classList.add('lift'); const move = e => { y = e.clientY; }, end = () => { if (!on) return; on = false; cancelAnimationFrame(raf); removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); li.style.transform = ''; li.classList.remove('lift'); store(); }; addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end); raf = requestAnimationFrame(step); });
+      grip.addEventListener('keydown', ev => { const k = ev.key === 'ArrowUp' ? li.previousElementSibling : ev.key === 'ArrowDown' ? li.nextElementSibling : null; if (!k) return; ev.preventDefault(); ev.key === 'ArrowUp' ? k.before(li) : k.after(li); grip.focus(); store(); });
+      li.addEventListener('contextmenu', ev => ev.preventDefault());
+    }
+    const hint = h('p', { class: 'pad soft small hintline' }, 'Halte die drei Striche und zieh die Übung an ihren Platz. Minus legt sie beiseite.');
     const fill = () => {
+      hint.hidden = !change;
       tabs.replaceChildren(...['push', 'pull'].map(d => h('button', { role: 'tab', 'aria-selected': String(d === day), onclick: () => { day = d; local.set('day', d); fill(); scrollTo(0, 0); } }, DAY[d], h('sup', {}, String(S.exercises(d).length)))));
       const all = S.exercises(day, true), off = all.filter(e => e.off), on = all.filter(e => !e.off); el.classList.toggle('change', change);
       list.replaceChildren(...on.map(row)); if (!on.length) list.append(h('li', { class: 'pad soft', style: 'padding-block:20px' }, 'Gerade liegen alle Übungen beiseite.'));
       rest.replaceChildren(...(off.length ? [h('div', { class: 'pad head' }, h('h2', {}, 'Beiseite'), h('span', { class: 'soft small' }, `${off.length} ${off.length === 1 ? 'Übung' : 'Übungen'}`)), h('ul', { class: 'list' }, off.map(row))] : []));
       tool.replaceChildren(change ? 'Fertig' : 'Plan bearbeiten'); tool.className = change ? 'btn' : 'btn line';
     };
-    fill(); el.append(tabs, list, h('div', { class: 'pad stack', style: 'padding-top:22px' }, tool, h('button', { class: 'btn line', onclick: () => edit(null, day) }, icon('plus'), 'Übung hinzufügen')), rest); return { el, update: fill };
+    fill(); el.append(tabs, h('div', { class: 'pad' }, tool), hint, list, h('div', { class: 'pad stack', style: 'padding-top:22px' }, h('button', { class: 'btn line', onclick: () => edit(null, day) }, icon('plus'), 'Übung hinzufügen')), rest); return { el, update: fill };
   }
   const parse = html => { const t = document.createElement('template'); t.innerHTML = html; return [...t.content.childNodes]; };       // spark() returns a drawing made of numbers only
 

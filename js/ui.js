@@ -22,7 +22,7 @@ window.UI = (() => {
   const lib = ex => window.GymLib?.[ex.motion] || window.GymLib?.[ex.id] || null;
   const NAMES = { brust: 'Brust', schulter_v: 'vordere Schulter', schulter_s: 'seitliche Schulter', schulter_h: 'hintere Schulter', trizeps: 'Trizeps', bizeps: 'Bizeps', unterarm: 'Unterarme', lat: 'Latissimus', trapez: 'Trapez', rueckenstrecker: 'Rückenstrecker', bauch: 'Bauch', schraege: 'schräger Bauch', gluteus: 'Gesäß', quadrizeps: 'Oberschenkel vorn', beinbeuger: 'Oberschenkel hinten', waden: 'Waden' };
   const muscles = (ids = []) => { const s = ids.map(i => NAMES[i] || i).join(', '); return s.charAt(0).toUpperCase() + s.slice(1); };
-  const pic = (motion, size = '') => h('img', { class: 'pic', src: `thumbs/${motion || 'statue'}${size}.webp`, alt: '', loading: 'lazy', decoding: 'async', onerror: e => { e.target.style.visibility = 'hidden'; } });
+  const pic = (motion, size = '') => h('img', { class: 'pic', src: `thumbs/${motion || 'statue'}${size}.webp?v=4`, alt: '', loading: 'lazy', decoding: 'async', onerror: e => { e.target.style.visibility = 'hidden'; } });
 
   // a sheet from below. body(close) returns its content
   function sheet(title, body) {
@@ -44,7 +44,7 @@ window.UI = (() => {
   let stage = null, ticket = 0;
   const can = !!window.GymStage?.ok;
   function show(host, motion, o = {}) {
-    const my = ++ticket, id = motion || 'statue', poster = h('img', { class: 'poster', src: `thumbs/${id}.webp`, alt: '', onerror: e => e.target.remove() }); host.classList.add('stage', 'wait'); host.prepend(poster);
+    const my = ++ticket, id = motion || 'statue', poster = h('img', { class: 'poster', src: `thumbs/${id}.webp?v=4`, alt: '', onerror: e => e.target.remove() }); host.classList.add('stage', 'wait'); host.prepend(poster);
     if (!can) { host.classList.remove('wait'); return null; }
     try { stage ??= GymStage.create(); } catch (e) { console.warn(e); return null; }
     stage.pause(); stage.onPhase = o.onPhase || null; stage.onTime = o.onTime || null; stage.onTap = o.onTap || null; stage.spin = o.spin || 0; stage.labels = o.labels !== false; stage.speed = 1; stage.tempo = o.tempo || [2.5, .6, 1.4, .6]; stage.attach(host); stage.canvas.setAttribute('aria-label', o.label || 'Athlet in 3D, mit dem Finger drehbar');
