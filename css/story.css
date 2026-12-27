@@ -1,0 +1,19 @@
+/* the poster of a workout: a full page with four designs side by side */
+dialog.st{height:100vh;height:100dvh;max-height:none;border-radius:0;background:#000;padding:18px 0 calc(16px + env(safe-area-inset-bottom));overflow:hidden}
+dialog.st[open]{display:flex;flex-direction:column;gap:14px}
+dialog.st>.top{margin:0;padding:0 10px 0 var(--g);flex:none}
+.st-strip{position:relative;flex:1;min-height:200px;container-type:size;display:flex;align-items:center;gap:16px;overflow:auto hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;outline-offset:-3px}
+.st-strip::-webkit-scrollbar{display:none}
+.st-strip::before,.st-strip::after{content:"";flex:0 0 calc(50cqw - 16px - var(--w)/2);--w:min(78cqw,56.25cqh)}
+.st-slide{--w:min(78cqw,56.25cqh);flex:0 0 var(--w);height:calc(var(--w)*16/9);scroll-snap-align:center;display:grid;place-items:center;border-radius:14px;overflow:hidden;background:#111215;opacity:.45;transform:scale(.94);transition:opacity .3s,transform .4s cubic-bezier(.2,.9,.2,1)}
+.st-slide.on{opacity:1;transform:none;box-shadow:0 20px 60px #ff3b3026}
+.st-slide>img,.st-slide>video,.st-slide>canvas{display:block;width:100%;height:100%;object-fit:cover}
+.st-slide>p{padding:20px;text-align:center}
+.st-wait{width:100%;height:100%;background:linear-gradient(100deg,#0000 30%,#ffffff14 50%,#0000 70%) 0 0/220% 100%;animation:st-wait 1.3s linear infinite}
+@keyframes st-wait{from{background-position:120% 0}to{background-position:-100% 0}}
+.st-seg,.st-go{flex:none;margin-inline:var(--g)}
+.st-movie{flex:none;align-self:center;font-size:15px}
+.st-movie[disabled]{opacity:.6;text-decoration:none}
+.st-btn[hidden],.st-movie[hidden]{display:none}
+@media (max-height:620px){dialog.st[open]{gap:8px}}
+@media (prefers-reduced-motion:reduce){.st-wait{animation:none}.st-slide{transition:none}}

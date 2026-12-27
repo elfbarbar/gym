@@ -18,6 +18,7 @@ window.Screens = (() => {
     sheet(`${DAY[w.day]} ${when(w.start)}`, close => [
       h('p', { class: 'soft', style: 'margin-bottom:14px' }, w.sets.length ? `${L.minutes(w)} Minuten, ${tons(L.volume(w, exs))} bewegt` : `Check-in um ${new Date(w.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr, ohne eingetragene Sätze`),
       [...by].map(([id, sets]) => h('div', { class: 'sets-line' }, h('span', {}, S.exercise(id)?.name || id), h('span', { class: 'soft', style: 'text-align:right' }, sets.map(s => `${L.fmt(s.kg)} × ${s.reps}`).join(', ')))),
+      window.GymStory ? h('button', { class: 'btn line', onclick: () => { close(); GymStory.open(w); } }, 'Bild zum Teilen') : null,
       w.sets.length ? null : h('button', { class: 'btn line', onclick: () => { close(); S.putWorkout({ ...w, day: w.day === 'push' ? 'pull' : 'push' }); App.draw(); } }, 'War ' + (w.day === 'push' ? 'Pull' : 'Push')),
       h('button', { class: 'btn danger', style: 'margin-top:20px', onclick: async () => { close(); S.dropWorkout(w.id); toast('Training gelöscht.', 'Rückgängig', () => S.putWorkout(w)); App.draw(); } }, 'Training löschen')]);
   }

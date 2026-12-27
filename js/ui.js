@@ -49,7 +49,7 @@ window.UI = (() => {
     try { stage ??= GymStage.create(); } catch (e) { console.warn(e); return null; }
     stage.word(o.word || ''); stage.pause(); stage.onPhase = o.onPhase || null; stage.onTime = o.onTime || null; stage.onTap = o.onTap || null; stage.spin = o.spin || 0; stage.labels = o.labels !== false; stage.speed = 1; stage.tempo = o.tempo || [2.5, .6, 1.4, .6]; stage.attach(host); stage.canvas.setAttribute('aria-label', o.label || 'Athlet in 3D, mit dem Finger drehbar');
     const paint = () => o.heat ? stage.heat(o.heat) : stage.red(...(o.red || [[], []]));
-    stage.load(id, o).catch(() => stage.load('statue')).then(ok => { if (!ok || my !== ticket) return; paint(); o.ready?.(stage); if (o.play !== false) stage.play(); stage.draw(); requestAnimationFrame(() => { host.classList.remove('wait'); poster.classList.add('off'); }); }).catch(e => { console.warn('stage', e); host.classList.remove('wait'); });
+    stage.load(id, o).catch(() => stage.load('statue')).then(ok => { if (!ok || my !== ticket) return; paint(); for (const m of ['GymGrow', 'GymFX']) if (o.plain !== true) try { window[m]?.apply?.(stage, o); } catch (e) { console.error(e); } o.ready?.(stage); if (o.play !== false) stage.play(); stage.draw(); requestAnimationFrame(() => { host.classList.remove('wait'); poster.classList.add('off'); }); }).catch(e => { console.warn('stage', e); host.classList.remove('wait'); });
     return stage;
   }
   const leave = () => { ticket++; if (stage) { stage.pause(); stage.onPhase = stage.onTime = stage.onTap = null; stage.attach(null); } };

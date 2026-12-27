@@ -42,12 +42,12 @@
   const LIGHT = `
     float light(vec3 n, vec3 v, float ao){ float k = max(dot(n, normalize(vec3(-.62,.62,.52))), 0.), b = max(dot(n, normalize(vec3(.85,.10,-.30))), 0.), r = pow(1. - max(dot(n, v), 0.), 3.2); k = pow(k, 1.18); return clamp((k * .96 + .05) * (.25 + .75 * ao) + b * .42 * ao + r * .34, 0., 1.); }`;
   const DECODE = `
-    attribute vec4 aP0, aP1, aN0, aN1, aRest; attribute float aRed; uniform float uT;
+    attribute vec4 aP0, aP1, aN0, aN1, aRest; attribute float aRed, aGrow; uniform float uT, uGrow;
     vec3 oct(vec2 e){ vec3 n = vec3(e, 1. - abs(e.x) - abs(e.y)); if (n.z < 0.) n.xy = (1. - abs(n.yx)) * vec2(n.x >= 0. ? 1. : -1., n.y >= 0. ? 1. : -1.); return normalize(n); }
-    vec3 bodyP(){ return mix(aP0.xyz, aP1.xyz, uT) * ${SCALE.toFixed(1)} + vec3(0., ${UP.toFixed(1)}, 0.); }
+    vec3 bodyP(){ return mix(aP0.xyz, aP1.xyz, uT) * ${SCALE.toFixed(1)} + vec3(0., ${UP.toFixed(1)}, 0.) + normalize(mix(oct(aN0.xy), oct(aN1.xy), uT)) * aGrow * uGrow; }
     vec3 bodyN(){ return normalize(mix(oct(aN0.xy), oct(aN1.xy), uT)); }`;
   const HULL = `vec4 c = projectionMatrix * mv; vec2 d = (projectionMatrix * vec4(vn, 0.)).xy; c.xy += normalize(d + 1e-6) * uPx * 2. / uRes * c.w; gl_Position = c;`;
-  const uni = { uT: { value: 0 }, uRes: { value: new T.Vector2(800, 800) }, uPulse: { value: 0 }, uLine: { value: .2 }, uTex: { value: null }, uTall: { value: null } };
+  const uni = { uT: { value: 0 }, uRes: { value: new T.Vector2(800, 800) }, uPulse: { value: 0 }, uLine: { value: .2 }, uTex: { value: null }, uTall: { value: null }, uGrow: { value: 1 }, uTime: { value: 0 }, uMix: { value: 1 } };
   const mat = (vs, fs, o = {}) => new T.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, extensions: { derivatives: true }, ...o, uniforms: { ...uni, ...(o.uniforms || {}) } });
   // the studio: a big soft key from the upper left, a cool strip on each side behind him, a faint fill. All in eye space, so the light stays with the viewer
   const STUDIO = `
@@ -65,9 +65,11 @@
   // a real body: 0 skin, 1 shorts, 2 shoe, 3 eye, 4 hair, 5 brow and lash (alpha pictures come last)
   const BODY_VS = `${DECODE} attribute vec2 aUV; varying vec2 vU; varying vec3 vN, vV; varying vec4 vR; varying float vRed, vAO;
     void main(){ vec3 p = bodyP(); vec4 mv = modelViewMatrix * vec4(p, 1.); vN = normalMatrix * bodyN(); vV = -mv.xyz; vR = aRest; vU = aUV; vRed = aRed; vAO = clamp(mix(aP0.w, aP1.w, uT) * 1.0039, 0., 1.); gl_Position = projectionMatrix * mv; }`;
-  const bodyMat = mat(BODY_VS, `uniform float uPulse; uniform sampler2D uTex, uTall; varying vec2 vU; varying vec3 vN, vV; varying vec4 vR; varying float vRed, vAO; ${STUDIO}
+  // a look is GLSL for: void look(inout vec3 col, inout float rough, inout float gloss, inout float ao, inout vec3 glowing, vec3 n, vec3 v, vec3 r, float part, float red, float t)
+  const bodyFor = glsl => mat(BODY_VS, `uniform float uPulse, uTime, uMix; uniform sampler2D uTex, uTall; varying vec2 vU; varying vec3 vN, vV; varying vec4 vR; varying float vRed, vAO; ${STUDIO}
     vec3 bump2(vec3 n, vec3 pos, vec2 dh){ vec3 a = dFdx(pos), b = dFdy(pos), r1 = cross(b, n), r2 = cross(n, a); float det = dot(a, r1); vec3 g = sign(det) * (dh.x * r1 + dh.y * r2); return normalize(abs(det) * n - g); }
-    void main(){ vec3 n = normalize(vN), v = normalize(vV), r = vR.xyz; if (!gl_FrontFacing) n = -n; float part = vR.w, red = vRed, ao = vAO, rough = .42, gloss = .5, h = 0.; float t = texture2D(uTex, vU).r; vec3 col; vec2 dh = vec2(0.);
+    ${glsl || ''}
+    void main(){ vec3 shine = vec3(0.); vec3 n = normalize(vN), v = normalize(vV), r = vR.xyz; if (!gl_FrontFacing) n = -n; float part = vR.w, red = vRed, ao = vAO, rough = .42, gloss = .5, h = 0.; float t = texture2D(uTex, vU).r; vec3 col; vec2 dh = vec2(0.);
       if (part < .5) { // skin, like a black and white photograph
         float k = pow(t / .70, 2.4); col = vec3(.232,.219,.210) * k; vec2 q = vec2(vU.x * 2., vU.y * 2. - 1.); vec3 g = (texture2D(uTall, q).rgb - .4980) * 2.4; dh = vec2(dot(g.xy, dFdx(q)), dot(g.xy, dFdy(q))) * 1.15; ao *= 1. - .30 * smoothstep(.10, .60, -g.z);
         float pore = noise(r * 620.); h = pore * .00005; rough = .37 + .10 * pore; gloss = .56;
@@ -81,11 +83,13 @@
       dh += vec2(dFdx(h), dFdy(h)); n = bump2(n, -vV, dh);
       // the working muscle: lit from inside, the skin stays visible
       float glow = red * (.74 + .26 * uPulse); vec3 hot = vec3(.60,.030,.018) * (.35 + .65 * t / .70); col = mix(col, hot, clamp(glow * .92, 0., .92)); gloss *= 1. - .35 * glow;
-      vec3 c = studio(n, v, col, rough, gloss, ao); float f = max(dot(n, v), 0.); c += vec3(.95,.030,.014) * glow * (.055 + .10 * uPulse) * (.30 + .70 * f * f) * ao; c += vec3(1.,.10,.06) * glow * pow(1. - f, 3.) * .28;
+      ${glsl ? 'look(col, rough, gloss, ao, shine, n, v, r, part, glow, t);' : ''}
+      vec3 c = studio(n, v, col, rough, gloss, ao) + shine; float f = max(dot(n, v), 0.); c += vec3(.95,.030,.014) * glow * (.055 + .10 * uPulse) * (.30 + .70 * f * f) * ao; c += vec3(1.,.10,.06) * glow * pow(1. - f, 3.) * .28;
       gl_FragColor = vec4(film(c), 1.); }`, { side: T.DoubleSide });
-  const hairMat = mat(BODY_VS, `uniform sampler2D uTex; varying vec2 vU; varying vec3 vN, vV; varying vec4 vR; varying float vRed, vAO; ${STUDIO}
+  const bodyMat = bodyFor(''), looks = new Map([['', bodyMat]]);
+  const hairMat = mat(BODY_VS, `uniform sampler2D uTex; uniform vec3 uHair; varying vec2 vU; varying vec3 vN, vV; varying vec4 vR; varying float vRed, vAO; ${STUDIO}
     void main(){ vec4 t = texture2D(uTex, vU); if (t.a < .12) discard; vec3 n = normalize(vN), v = normalize(vV); if (!gl_FrontFacing) n = -n; float hair = step(vR.w, 4.5); vec3 col = mix(vec3(.010), vec3(.008) + t.r * t.r * .34, hair);
-      n = bump(n, -vV, t.r * .0040 * hair); gl_FragColor = vec4(film(studio(n, v, col, .50, .14 * hair, vAO)), mix(t.a * .72, smoothstep(.16, .72, t.a), hair)); }`, { side: T.DoubleSide, transparent: true, depthWrite: false });
+      n = bump(n, -vV, t.r * .0040 * hair); gl_FragColor = vec4(film(studio(n, v, col, .50, .14 * hair, vAO) * uHair), mix(t.a * .72, smoothstep(.16, .72, t.a), hair)); }`, { side: T.DoubleSide, transparent: true, depthWrite: false, uniforms: { uHair: { value: new T.Vector3(1, 1, 1) } } });
   const bodyShadow = mat(`${DECODE} void main(){ vec3 p = bodyP(); p += vec3(.34, -1., -.30) * p.y; p.y = .002; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }`, `void main(){ gl_FragColor = vec4(0.,0.,0.,.55); }`, { transparent: true, depthWrite: false, side: T.DoubleSide, stencilWrite: true, stencilFunc: T.EqualStencilFunc, stencilRef: 0, stencilZPass: T.IncrementStencilOp });
   // colour, roughness, gloss, grain
   const GEAR = { steel: [[.21,.214,.225], .27, .95, 1], dark: [[.045,.046,.050], .36, .42, 0], pad: [[.040,.038,.038], .46, .30, 2], iron: [[.085,.086,.092], .40, .50, 3], rubber: [[.022,.022,.024], .70, .12, 2] };
@@ -164,7 +168,7 @@
     const mBody = new T.Mesh(geo, [bodyMat, hairMat]), mShadow = new T.Mesh(geo, bodyShadow); [mBody, mShadow].forEach(m => m.frustumCulled = false); mBody.renderOrder = 4; mShadow.renderOrder = -1; figure.add(mShadow, mBody);
     const trailG = new T.BufferGeometry(), TN = 34, trailP = new Float32Array(TN * 2 * 3), trailS = new Float32Array(TN * 2); trailG.setAttribute('position', new T.BufferAttribute(trailP, 3)); trailG.setAttribute('s', new T.BufferAttribute(trailS, 1));
     const trail = new T.Points(trailG, new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { now: { value: 0 }, k: { value: 2 } }, vertexShader: 'attribute float s; uniform float now, k; varying float on, big; void main(){ on = step(s, now + .001); big = step(abs(s - now), .5 / 33.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = (big > .5 ? 9. : 3.2) * k; }', fragmentShader: 'varying float on, big; void main(){ float d = length(gl_PointCoord - .5) * 2.; if (d > 1.) discard; if (big > .5 && d > .52 && d < .80) discard; gl_FragColor = vec4(mix(vec3(.75), vec3(1.,.231,.188), on), mix(.55, 1., on)); }' })); trail.renderOrder = 9; trail.frustumCulled = false; figure.add(trail);
-    let host = null, labels = null, cur = null, gear = null, B = null, redMap = {}, az = 35, el = 8, zoom = 1, userAz = 0, userEl = 0, vAz = 0, touched = 0, s = 0, playing = false, speed = 1, tempo = [3, 1, 1.5, 1], clock = 0, lastT = 0, raf = 0, visible = true, lastPhase = '', want = null, sway = true, slow = 16, seen = 0, level = 0, target = new T.Vector3(0, .95, 0), dist = 3.2, fade = 1; const api = {};
+    let host = null, labels = null, cur = null, gear = null, B = null, redMap = {}, az = 35, el = 8, zoom = 1, userAz = 0, userEl = 0, vAz = 0, touched = 0, s = 0, playing = false, speed = 1, tempo = [3, 1, 1.5, 1], clock = 0, lastT = 0, raf = 0, visible = true, lastPhase = '', want = null, sway = true, slow = 16, seen = 0, level = 0, held = false, target = new T.Vector3(0, .95, 0), dist = 3.2, fade = 1; const api = {}, frameFns = new Set();
     const dpr = () => Math.min(window.devicePixelRatio || 1, api.dprMax || [2.2, 1.7, 1.35, 1.1][level]);
     const size = () => { if (!host) return; const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; const k = dpr(); gl.setPixelRatio(k); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); BG.material.uniforms.uAsp.value = cam.aspect; if (W.userData.asp) W.material.uniforms.uBox.value.w = W.material.uniforms.uBox.value.z * cam.aspect / W.userData.asp; uni.uRes.value.set(w * k, h * k); uni.uLine.value = 1 / (6.4 * k); cableMat.uniforms.uPx.value = 1.25 * k; trail.material.uniforms.k.value = k; K.material.uniforms.k.value = k; draw(); };
     const ro = new ResizeObserver(size), io = new IntersectionObserver(e => { visible = e[0].isIntersecting; kick(); });
@@ -189,12 +193,12 @@
       const f = c / a[k], x = k === 0 ? ease(f) : k === 1 ? 1 : k === 2 ? 1 - ease(f) : 0; uni.uPulse.value += ((k < 2 ? 1 : .35) - uni.uPulse.value) * Math.min(1, dt * 5); const name = ['up', 'top', 'down', 'low'][k]; if (name !== lastPhase) { lastPhase = name; api.onPhase?.(name, a[k] / speed); } api.onTime?.(x, name, f); return x;
     }
     function loop(t) {
-      raf = 0; const gap = t - lastT, dt = Math.min(.05, gap / 1000 || .016); lastT = t;
+      raf = 0; if (held) return; const gap = t - lastT, dt = Math.min(.05, gap / 1000 || .016); lastT = t;
       // a slow phone gets a slightly softer picture, then no mirror, before it gets a jerky one
       if (gap > 4 && gap < 250) { slow += (gap - slow) * .06; if (++seen > 70 && slow > 27 && level < 3) { level++; seen = 0; slow = 16; size(); } } if (!host || !visible || document.hidden) return;
-      if (playing && cur) pose(phase(dt)); const idle = t - touched > 2600; if (Math.abs(vAz) > .02 && !down.size) { userAz += vAz; vAz *= .94; }
+      uni.uTime.value += dt; if (playing && cur) pose(phase(dt)); for (const f of frameFns) f(dt, uni.uTime.value); const idle = t - touched > 2600; if (Math.abs(vAz) > .02 && !down.size) { userAz += vAz; vAz *= .94; }
       if (sway && !RM.matches && !down.size) { if (api.spin) { userAz += dt * api.spin; } else if (idle && playing) { const w = Math.sin(t / 5200) * 13; userAz += (w - ((userAz + 540) % 360 - 180)) * .012; userEl += (0 - userEl) * .012; } }
-      draw(); if (playing || Math.abs(vAz) > .02 || (api.spin && !RM.matches) || down.size) kick();
+      draw(); if (playing || Math.abs(vAz) > .02 || (api.spin && !RM.matches) || down.size || frameFns.size) kick();
     }
     const kick = () => { if (!raf && host && visible) { raf = requestAnimationFrame(loop); } };
     document.addEventListener('visibilitychange', () => { lastT = performance.now(); kick(); });
@@ -202,7 +206,7 @@
     const down = new Map(); let pinch = 0, tapT = 0, moved = 0;
     canvas.addEventListener('pointerdown', e => { down.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; vAz = 0; try { canvas.setPointerCapture(e.pointerId); } catch {} touched = performance.now(); kick(); });
     canvas.addEventListener('pointermove', e => { const p = down.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; down.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.abs(dx) + Math.abs(dy); touched = performance.now(); if (down.size === 2) { const [a, b] = [...down.values()], q = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom = Math.max(.7, Math.min(2.4, zoom * q / pinch)); pinch = q; } else { userAz -= dx * .45; vAz = -dx * .45; userEl += dy * (e.pointerType === 'mouse' ? .3 : .12); } if (!playing) draw(); kick(); });
-    const up = e => { if (!down.delete(e.pointerId)) return; pinch = 0; touched = performance.now(); if (e.type === 'pointerup' && moved < 8) { if (e.timeStamp - tapT < 320) { zoom = 1; userAz = userEl = 0; tapT = 0; draw(); } else { tapT = e.timeStamp; api.onTap?.(); } } kick(); };
+    const up = e => { if (!down.delete(e.pointerId)) return; pinch = 0; touched = performance.now(); if (e.type === 'pointerup' && moved < 8) { if (e.timeStamp - tapT < 320) { zoom = 1; userAz = userEl = 0; tapT = 0; draw(); } else { tapT = e.timeStamp; api.onTap?.(e.clientX, e.clientY); } } kick(); };
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => canvas.addEventListener(n, up));
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); }); canvas.addEventListener('webglcontextrestored', () => { size(); kick(); });
 
@@ -211,22 +215,32 @@
       labels = { box, svg, items: cur.marks.map(m => { const el = document.createElement('div'), line = document.createElementNS(NS, 'path'), dot = document.createElementNS(NS, 'circle'); el.className = 'stage-label'; el.textContent = m.text; line.setAttribute('class', 'stage-line'); dot.setAttribute('class', 'stage-dot'); dot.setAttribute('r', 3); svg.append(line, dot); box.append(el); return { el, line, dot, ly: null }; }) }; host.append(box);
     }
     function paintRed() { if (!B) return; const n = B.v, a = new Uint8Array(n), M = B.mus; for (const id in redMap) { const k = B.names.indexOf(id), w = redMap[id]; if (k < 0 || !w) continue; for (let i = 0, o = k * n; i < n; i++, o++) { const v = M[o] * w; if (v > a[i]) a[i] = v; } } geo.setAttribute('aRed', new T.BufferAttribute(a, 1, true)); }
+    let growMap = {}; function paintGrow() { if (!B) return; const n = B.v, a = new Float32Array(n), M = B.mus; for (const id in growMap) { const k = B.names.indexOf(id), w = growMap[id]; if (k < 0 || !w) continue; for (let i = 0, o = k * n; i < n; i++, o++) a[i] += M[o] / 255 * w; } geo.setAttribute('aGrow', new T.BufferAttribute(a, 1)); }
+    // what is under a finger: brute force over the triangles of the pose on screen
+    function pick(cx, cy) {
+      if (!cur || !B || !host) return null; const box = canvas.getBoundingClientRect(), X = (cx - box.left) / box.width * 2 - 1, Y = 1 - (cy - box.top) / box.height * 2, [f0, f1, k] = frameAt(s), a = cur.frames[f0].p.array, b = cur.frames[f1].p.array, n = B.v, q = new Float32Array(n * 3), I = B.idx.array, w = new T.Vector3(); camera(); cam.updateMatrixWorld();
+      for (let i = 0; i < n; i++) { const o = i * 4, g = c => (a[o + c] + (b[o + c] - a[o + c]) * k) / 32767 * SCALE; w.set(g(0), g(1) + UP, g(2)).project(cam); q[i * 3] = w.x; q[i * 3 + 1] = w.y; q[i * 3 + 2] = w.z; }
+      let best = 9, hit = null; for (let i = 0; i < B.alpha; i += 3) { const A = I[i] * 3, C = I[i + 1] * 3, D = I[i + 2] * 3, x0 = q[A] - X, y0 = q[A + 1] - Y, x1 = q[C] - X, y1 = q[C + 1] - Y, x2 = q[D] - X, y2 = q[D + 1] - Y, e0 = x1 * y2 - x2 * y1, e1 = x2 * y0 - x0 * y2, e2 = x0 * y1 - x1 * y0; if ((e0 < 0 || e1 < 0 || e2 < 0) && (e0 > 0 || e1 > 0 || e2 > 0)) continue; const S = e0 + e1 + e2; if (!S) continue; const z = (e0 * q[A + 2] + e1 * q[C + 2] + e2 * q[D + 2]) / S; if (z < best) { best = z; hit = [I[i], I[i + 1], I[i + 2]]; } }
+      if (!hit) return null; let m = null, top = 40; B.names.forEach((id, j) => { const v = Math.max(...hit.map(i => B.mus[j * n + i])); if (v > top) { top = v; m = id; } }); return { muscle: m, rest: [0, 1, 2].map(c => B.rest.array[hit[0] * 4 + c]) };
+    }
     let said = '';
     async function word(s) { said = s; if (!s) { W.visible = false; return; } try { await document.fonts.load('900 100px Archivo', s); } catch { /* the fallback font will do */ } if (said !== s) return; const c = document.createElement('canvas'), x = c.getContext('2d'), F = "900 300px Archivo, 'Arial Black', sans-serif"; x.font = F; try { x.fontStretch = 'expanded'; } catch { /* normal width */ } const m = x.measureText(s), H = 226; c.width = Math.ceil(m.actualBoundingBoxRight + m.actualBoundingBoxLeft) + 8; c.height = H; x.font = F; try { x.fontStretch = 'expanded'; } catch { /* normal width */ } x.fillStyle = '#fff'; x.fillText(s, m.actualBoundingBoxLeft + 4, H - 6); const u = W.material.uniforms; u.map.value?.dispose(); u.map.value = new T.CanvasTexture(c); u.map.value.minFilter = T.LinearFilter; u.map.value.generateMipmaps = false; W.userData.asp = c.width / H; u.uOn.value = 1; W.visible = true; size(); }
-    Object.assign(api, {
+    Object.defineProperties(api, Object.getOwnPropertyDescriptors({   // not Object.assign: that would freeze the getters
+      grow(map) { growMap = { ...map }; paintGrow(); draw(); kick(); }, get growing() { return growMap; }, set growth(v) { uni.uGrow.value = v; }, get growth() { return uni.uGrow.value; }, pick, get level() { return level; },
+      look(id, glsl, o = {}) { if (id && !looks.has(id)) looks.set(id, bodyFor(glsl)); mBody.material = [looks.get(id || ''), hairMat]; hairMat.uniforms.uHair.value.set(...(o.hair || [1, 1, 1])); draw(); }, every(f) { frameFns.add(f); lastT = performance.now(); kick(); return () => frameFns.delete(f); }, hold(v) { held = v; lastT = performance.now(); if (!v) { size(); kick(); } }, kick,
       word, wordAt(y, w = .94) { W.material.uniforms.uBox.value.y = y; W.material.uniforms.uBox.value.z = w; size(); },
       canvas, spin: 0, labels: true, onPhase: null, onTime: null, onTap: null,
       attach(h) { if (host === h) return api; ro.disconnect(); io.disconnect(); labels?.box.remove(); labels = null; host = h; if (!h) { canvas.remove(); visible = false; return api; } if (getComputedStyle(h).position === 'static') h.style.position = 'relative'; h.prepend(canvas); ro.observe(h); io.observe(h); visible = true; setLabels(); size(); kick(); return api; },
       async load(id, o = {}) { const { keepView } = o;
-        want = id; const [b, m] = await Promise.all([body(), motion(id)]); if (want !== id) return false; if (!B) { B = b; geo.setIndex(B.idx); geo.setAttribute('aRest', B.rest); geo.setAttribute('aUV', B.uv); geo.clearGroups(); geo.addGroup(0, B.alpha, 0); geo.addGroup(B.alpha, B.idx.count - B.alpha, 1); paintRed(); }
+        want = id; const [b, m] = await Promise.all([body(), motion(id)]); if (want !== id) return false; if (!B) { B = b; geo.setIndex(B.idx); geo.setAttribute('aRest', B.rest); geo.setAttribute('aUV', B.uv); geo.clearGroups(); geo.addGroup(0, B.alpha, 0); geo.addGroup(B.alpha, B.idx.count - B.alpha, 1); paintRed(); paintGrow(); }
         gear?.free(); gear = buildGear(m.gear); figure.add(gear.root); cur = m; clock = 0; lastPhase = ''; if (!keepView) { userAz = userEl = vAz = 0; zoom = 1; } az = m.cam.az; el = m.cam.el; dist = m.cam.dist * (o.far || 1); target.set(...m.cam.at); if (o.lift) target.y -= o.lift; D.visible = m.floor; mShadow.visible = m.floor;
         for (let h = 0; h < 2; h++) for (let i = 0; i < TN; i++) { const x = i / (TN - 1), [a, c, t] = frameAt(x), P = m.hands[a][h], Q = m.hands[c][h], o = (h * TN + i) * 3; for (let k = 0; k < 3; k++) trailP[o + k] = P[k] + (Q[k] - P[k]) * t; trailS[h * TN + i] = x; } trailG.attributes.position.needsUpdate = trailG.attributes.s.needsUpdate = true; trail.visible = m.hands.length > 1 && id !== 'statue' && api.trail !== false;
         setLabels(); pose(0); size(); kick(); return true;
       },
       preload: id => { motion(id).catch(() => {}); }, red(primary = [], secondary = []) { redMap = {}; secondary.forEach(k => redMap[k] = .42); primary.forEach(k => redMap[k] = 1); paintRed(); draw(); }, heat(map) { redMap = { ...map }; paintRed(); draw(); },
       play() { playing = true; lastT = performance.now(); kick(); }, pause() { playing = false; }, get playing() { return playing; }, seek(x) { pose(x); uni.uPulse.value = x; draw(); }, get at() { return s; }, set speed(v) { speed = v; }, get speed() { return speed; }, set tempo(v) { if (v?.length === 4) tempo = v; }, get tempo() { return tempo; },
-      view(a, e, z) { if (a != null) userAz = a - az; if (e != null) userEl = e - el; if (z) zoom = z; draw(); }, resetView() { userAz = userEl = vAz = 0; zoom = 1; draw(); }, showTrail(v) { api.trail = v; trail.visible = v && !!cur && cur.id !== 'statue'; draw(); }, setSway(v) { sway = v; }, draw, aim(x, y, z) { target.set(x, y, z); draw(); }, snapshot(type = 'image/webp', q = .9) { draw(); return canvas.toDataURL(type, q); }, get motion() { return cur; }, parts: { D, K, scene, cam }, renderOnly: paint
-    });
+      view(a, e, z) { if (a != null) userAz = a - az; if (e != null) userEl = e - el; if (z) zoom = z; draw(); }, resetView() { userAz = userEl = vAz = 0; zoom = 1; draw(); }, showTrail(v) { api.trail = v; trail.visible = v && !!cur && cur.id !== 'statue'; draw(); }, setSway(v) { sway = v; }, draw, aim(x, y, z) { target.set(x, y, z); draw(); }, snapshot(type = 'image/webp', q = .9) { draw(); return canvas.toDataURL(type, q); }, get motion() { return cur; }, parts: { D, K, W, BG, scene, room, cam, figure, body: mBody, shadow: mShadow, gl, uni, get gear() { return gear; }, target }, renderOnly: paint
+    }));
     return api;
   }
   window.GymStage = { create, motion, body, ok: (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })() };

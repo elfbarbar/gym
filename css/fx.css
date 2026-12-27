@@ -1,0 +1,4 @@
+/* GymFX: red light on the frame of the stage when a record falls */
+.fx-edge{position:absolute;inset:0;z-index:1;pointer-events:none;box-shadow:inset 0 0 90px 6px #ff3b30a6,inset 0 0 14px #ffb3ab80;-webkit-mask:linear-gradient(#000 45%,#0000 88%);mask:linear-gradient(#000 45%,#0000 88%);opacity:0;animation:fx-edge 1.1s cubic-bezier(.1,.7,.3,1)}
+@keyframes fx-edge{0%{opacity:0}8%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.fx-edge{display:none}}

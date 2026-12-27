@@ -19,9 +19,11 @@
     const free = () => views.forEach(b => b.setAttribute('aria-pressed', 'false'));
     host.addEventListener('pointermove', ev => { if (ev.buttons) free(); });
     function toggle() { const st = UI.stage; if (!st || !moves) return; if (st.playing) st.pause(); else st.play(); playB.replaceChildren(icon(st.playing ? 'pause' : 'play')); playB.setAttribute('aria-label', st.playing ? 'Anhalten' : 'Abspielen'); }
+    // a tap on a muscle opens its card, a tap beside him stops or starts
+    const touch = (x, y) => { try { if (window.GymMuscles?.tap?.(x, y)) return; } catch (q) { console.error(q); } toggle(); };
     const box = h('div', { class: 'x-stage' }, host, UI.can ? h('div', { class: 'glass x-tools', role: 'group', 'aria-label': 'Bühne' }, moves ? [playB, slow, tips, h('i', { 'aria-hidden': 'true' })] : null, views) : null);
     const tempo = UI.can && moves ? h('div', { class: 'x-tempo', 'aria-hidden': 'true' }, h('div', { class: 'x-beat' }, h('p', {}, word, how), h('div', { class: 'x-lung' }, lung, left)), h('div', { class: 'x-track' }, segs)) : null;
-    const begin = () => { const st = show(host, e.motion, { word: WALL[l?.muscles.primary[0]] || DAY[e.day].toUpperCase(), far: 1.06, red: l ? [l.muscles.primary, l.muscles.secondary] : [[], []], tempo: [secs.down, secs.low, secs.up, secs.top], label: e.name + ' in 3D, mit dem Finger drehbar', onTap: toggle, ready: s => s.setSway(true),
+    const begin = () => { const st = show(host, e.motion, { word: WALL[l?.muscles.primary[0]] || DAY[e.day].toUpperCase(), far: 1.06, red: l ? [l.muscles.primary, l.muscles.secondary] : [[], []], tempo: [secs.down, secs.low, secs.up, secs.top], label: e.name + ' in 3D, mit dem Finger drehbar', onTap: touch, ready: s => s.setSway(true),
       onTime: (x, k, f) => {
         const i = order.indexOf(k); segs.forEach((s, j) => s.style.setProperty('--p', j < i ? 1 : j === i ? f : 0)); lung.style.transform = `scale(${(1 - x * .42).toFixed(3)})`;
         if (!real[k]) return;           // a pause of zero seconds needs no name
@@ -106,7 +108,7 @@
     const onScroll = () => bar.classList.toggle('solid', scrollY > 4), head = h('div', { class: 'x-title' }, title, sub);
     const el = h('div', { class: 'ue' }, bar, h('div', { class: 'x-grid' }, h('div', { class: 'x-left' }, play.box, play.tempo), h('div', { class: 'x-right' }, head, w.el, mark, h('div', { class: 'x-tabs' }, seg.el), Object.values(panels))));
     return { el,
-      enter() { play.begin(); if (seg.value === 'verlauf') draw(); addEventListener('scroll', onScroll, { passive: true }); onScroll(); if ('IntersectionObserver' in window) { io = new IntersectionObserver(x => bar.classList.toggle('named', !x[0].isIntersecting && x[0].boundingClientRect.top < TOP), { rootMargin: `-${TOP}px 0px 0px` }); io.observe(title); } },
+      enter() { try { window.GymFX?.mood?.('exercise'); } catch (x) { console.error(x); } play.begin(); if (seg.value === 'verlauf') draw(); addEventListener('scroll', onScroll, { passive: true }); onScroll(); if ('IntersectionObserver' in window) { io = new IntersectionObserver(x => bar.classList.toggle('named', !x[0].isIntersecting && x[0].boundingClientRect.top < TOP), { rootMargin: `-${TOP}px 0px 0px` }); io.observe(title); } },
       update() { const x = S.exercise(id); if (!x || w.dirty) return; e = x; w.set(x); if (document.activeElement !== note) note.value = x.note || ''; side(); },
       leave() { removeEventListener('scroll', onScroll); io?.disconnect(); wipe(); if (note.value.trim() !== (S.exercise(id)?.note || '') && S.exercise(id)) S.putExercise({ ...S.exercise(id), note: note.value.trim() }); } };
   }

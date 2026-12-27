@@ -33,6 +33,9 @@
     return svg(`<svg viewBox="0 0 100 100" aria-hidden="true">${s}<path d="${edge('', 36.500)}" fill="url(#asc-a)"/><circle cx="50" cy="50" r="31.500" fill="url(#asc-b)"/><circle cx="50" cy="50" r="28.500" fill="url(#asc-c)"/><circle cx="50" cy="50" r="26" fill="none" stroke="#ffffff30" stroke-width=".6" stroke-dasharray=".6 2"/><text x="50" y="${r.level > 9 ? 59.500 : 61}" text-anchor="middle" class="asc-t" font-size="${r.level > 9 ? 27 : 32}" fill="${INK}">${+r.level}</text><path d="M23.500 42a27.500 27.500 0 0 1 53 0C64 35 36 35 23.500 42z" fill="#fff" opacity=".1"/></svg>`); };
   const gear = () => svg(`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.200"/><path d="M10.300 3h3.400l.5 2.500 1.700 1 2.400-.9 1.700 2.900-1.900 1.700v2l1.900 1.700-1.700 2.900-2.400-.9-1.700 1-.5 2.600h-3.400l-.5-2.600-1.700-1-2.400.9L4 13.900l1.900-1.700v-2L4 8.500l1.700-2.900 2.400.9 1.700-1z"/></svg>`);
 
+  const TIME = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="none" stroke="#3b3d44" stroke-width="3"/><path d="M24 5a19 19 0 1 1-16.500 9.500" fill="none" stroke="#ff3b30" stroke-width="3" stroke-linecap="round"/><path d="M6 6v9h9" fill="none" stroke="#ff3b30" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 14v11l7 5" fill="none" stroke="#f6f4ef" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const SHARE = '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="9" y="12" width="26" height="32" rx="6" fill="none" stroke="#3b3d44" stroke-width="3"/><path d="M24 30V5M15 13l9-9 9 9" fill="none" stroke="#f6f4ef" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 36h12" stroke="#ff3b30" stroke-width="3" stroke-linecap="round"/></svg>';
+
   // ---------- the settings
   const settings = () => sheet('Einstellungen', close => {
     const say = h('span', { class: 'soft small' }), snd = h('button', { class: 'set', role: 'switch', onclick: () => { GymSound.mute(!GymSound.muted); GymSound.tap(); paint(); } }, h('span', {}, h('b', {}, 'Ton'), say), h('i', { class: 'flip', 'aria-hidden': 'true' }));
@@ -46,10 +49,10 @@
 
   function climb() {
     if (!S.exercises().length) return { el: h('div', {}, empty()) };
-    const top = h('div'), pane = h('div', { class: 'pane', role: 'tabpanel' }); let kept = [], sky = null, exs, ws;
+    const top = h('div'), extra = h('div', { class: 'pad asc-extra' }), pane = h('div', { class: 'pane', role: 'tabpanel' }); let kept = [], sky = null, exs, ws;
     const read = () => { exs = S.exercises(); ws = done(); }, clear = () => { kept.forEach(k => k?.destroy?.()); kept = []; sky = null; };
     const seg = tabs([['fort', 'Fortschritt'], ['sky', 'Sternkarte'], ['medal', 'Erfolge']], part, v => { part = v; fill(); }, 'Aufstieg');
-    const el = h('div', { class: 'asc' }, svg(DEFS), top, h('div', { class: 'pad' }, seg.el), pane);
+    const el = h('div', { class: 'asc' }, svg(DEFS), top, extra, h('div', { class: 'pad' }, seg.el), pane);
 
     function head() {
       const r = L.rank(exs, ws);
@@ -58,14 +61,22 @@
         h('button', { class: 'sq asc-gear', 'aria-label': 'Einstellungen', onclick: settings }, gear())));
     }
 
+    // the journey through time and the picture to share. Each only if its part is there
+    function extras() {
+      const last = ws.reduce((a, w) => !a || w.start > a.start ? w : a, null), go2 = (name, sub, art, act) => h('button', { class: 'asc-go', onclick: () => { UI.tick(); act(); } }, svg(art), h('span', {}, h('b', {}, name), h('span', { class: 'soft small' }, sub)));
+      const small = [window.GymGrow?.open && go2('Zeitreise', 'So bist du stärker geworden', TIME, () => GymGrow.open()), last && window.GymStory?.open && go2('Teilen', `${UI.DAY[last.day] || 'Training'} ${UI.when(last.start)}`, SHARE, () => GymStory.open(last))].filter(Boolean);
+      extra.replaceChildren(...small); extra.classList.toggle('one', small.length < 2); extra.hidden = !small.length;
+    }
+
     function progress() {
       const w = L.week(ws, now()), row = L.streak(ws, now()), kg = ws.reduce((s, x) => s + L.volume(x, exs), 0), first = ws.length ? Math.min(...ws.map(x => x.start)) : 0;
-      const tile = (val, name, sub, cls = '') => h('div', { class: 'tile rise ' + cls }, h('p', { class: 'num' }, val), h('h3', {}, name), sub);
-      const small = t => h('p', { class: 'soft small' }, t), pips = h('div', { class: 'pips', 'aria-hidden': 'true' }, Array.from({ length: Math.max(w.goal, w.count) }, (_, i) => h('i', { class: i < w.count ? 'on' : '' })));
+      // with a view behind it the tile is a button and carries a small arrow
+      const tile = (val, name, sub, cls = '', view) => { const tap = view && window.GymHistory?.open; return h(tap ? 'button' : 'div', { class: 'tile rise ' + cls, onclick: tap ? () => { UI.tick(); GymHistory.open(view); } : null }, h('span', { class: 'num' }, val), h('span', { class: 'nm' }, name), sub, tap ? icon('next') : null); };
+      const small = t => h('span', { class: 'soft small' }, t), pips = h('span', { class: 'pips', 'aria-hidden': 'true' }, Array.from({ length: Math.max(w.goal, w.count) }, (_, i) => h('i', { class: i < w.count ? 'on' : '' })));
       const tiles = h('div', { class: 'tiles' + (kg > 0 ? '' : ' three') },
-        tile(count(ws.length), ws.length === 1 ? 'Training gesamt' : 'Trainings gesamt', small(first ? 'seit ' + new Date(first).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', ...(new Date(first).getFullYear() !== new Date(now()).getFullYear() && { year: 'numeric' }) }) : 'Dein erstes wartet')),
-        tile([count(w.count), h('span', { class: 'of' }, (w.count > w.goal ? ' Ziel ' : ' von ') + w.goal)], 'Diese Woche', pips),
-        tile(count(row), row === 1 ? 'Woche in Folge' : 'Wochen in Folge', small(`mit ${w.goal} Trainings`)),
+        tile(count(ws.length), ws.length === 1 ? 'Training gesamt' : 'Trainings gesamt', small(first ? 'seit ' + new Date(first).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', ...(new Date(first).getFullYear() !== new Date(now()).getFullYear() && { year: 'numeric' }) }) : 'Dein erstes wartet'), '', 'total'),
+        tile([count(w.count), h('span', { class: 'of' }, (w.count > w.goal ? ' Ziel ' : ' von ') + w.goal)], 'Diese Woche', pips, '', 'weeks'),
+        tile(count(row), row === 1 ? 'Woche in Folge' : 'Wochen in Folge', small(`mit ${w.goal} Trainings`), '', 'streak'),
         kg > 0 ? tile(count(kg, { fmt: tons }), 'Gesamt bewegt', small('in allen Sätzen'), 'mass') : null);
 
       const up = exs.map(e => ({ e, g: L.gain(e) })).filter(x => x.g && x.g.diff > 0).sort((a, b) => (b.g.pct ?? -1) - (a.g.pct ?? -1)), max = Math.max(1, up[0]?.g.pct || 0), pcts = up.filter(x => x.g.pct != null), rest = exs.length - up.length;
@@ -94,8 +105,8 @@
     }
 
     function fill() { clear(); ({ fort: progress, sky: map, medal: medals })[part](); rise(pane); }
-    read(); head();
-    return { el, enter: fill, update() { read(); if (!exs.length) return App.draw(); head(); if (sky) sky.update({ exercises: exs, workouts: ws }); else fill(); }, leave: clear };
+    read(); head(); extras();
+    return { el, enter: fill, update() { read(); if (!exs.length) return App.draw(); head(); extras(); if (sky) sky.update({ exercises: exs, workouts: ws }); else fill(); }, leave: clear };
   }
   Screens.climb = climb;
 })();
