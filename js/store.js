@@ -19,6 +19,7 @@ window.GymStore = (() => {
   const setState = s => { if (s !== state) { state = s; tell('state'); } };
 
   function put(kind, id, value) {
+    if (solo) { const c = read(KEY, null); if (c) { data.exercises = c.exercises || {}; data.workouts = c.workouts || {}; } }
     if (value === null) delete data[kind][id]; else data[kind][id] = value;
     if (solo) { const ok = keep(KEY, data); tell('own'); if (!ok) setState('full'); return; }
     open[kind + '/' + id] = value; keep(OPEN, open); later(); tell('own'); flush();
@@ -56,8 +57,11 @@ window.GymStore = (() => {
     if (!db) { clearTimeout(slow); setState('local'); return; }
     listen('exercises', db.collection('exercises')); listen('workouts', db.collection('workouts').orderBy('start', 'desc').limit(600));
   }
-  addEventListener('online', () => { tries = 0; flush(); }); addEventListener('pagehide', save);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else flush(); });
+  addEventListener('online', () => { tries = 0; flush(); }); if (!solo) addEventListener('pagehide', save);
+  // several tabs of the same browser: always show what was saved last, never write an old state over it
+  const fresh = () => { const c = read(KEY, null); if (c && !equal(c, data)) { data.exercises = c.exercises || {}; data.workouts = c.workouts || {}; tell('remote'); } };
+  if (solo) { addEventListener('storage', e => { if (e.key === KEY) fresh(); }); addEventListener('pageshow', fresh); }
+  document.addEventListener('visibilitychange', () => { if (solo) { if (!document.hidden) fresh(); } else if (document.hidden) save(); else flush(); });
 
   const backup = () => JSON.stringify({ gym: 1, exercises: Object.values(data.exercises), workouts: Object.values(data.workouts) });
   function restore(text) {          // adds or replaces by id, never deletes. Returns how many came in, or null if the text is no backup

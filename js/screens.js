@@ -2,6 +2,7 @@
 window.Screens = (() => {
   const { h, icon, svg, star, DAY, weight, when, lib, muscles, pic, sheet, ask, toast, hold, show, id: slug, local } = UI, S = GymStore, L = GymLogic, now = () => Date.now();
   const done = () => S.workouts().filter(w => w.end);
+  const App_visits = S.solo ? (local.set('visits', local.get('visits', 0) + 1), local.get('visits', 1)) : 0;
   const go = hash => { location.hash = hash; };
 
   // ---------- today
@@ -30,7 +31,7 @@ window.Screens = (() => {
   const tons = v => v >= 1000 ? L.fmt(Math.round(v / 100) / 10) + ' t' : L.fmt(Math.round(v)) + ' kg';
   function empty() {
     const s = S.state, wait = s === 'loading';
-    return h('div', { class: 'empty', style: 'padding-top:32vh' }, h('h1', {}, wait ? 'Lade deinen Plan' : s === 'offline' ? 'Keine Verbindung' : 'Dein Plan ist leer'), h('p', { class: 'soft' }, wait ? 'Einen Moment.' : s === 'offline' ? 'Dein Plan erscheint hier von selbst, sobald du wieder Netz hast.' : 'Leg deine erste Übung an. Zu 19 Übungen gibt es eine 3D-Anleitung.'), wait || s === 'offline' ? null : h('button', { class: 'btn', onclick: () => edit(null, 'push') }, 'Übung anlegen'), wait || s === 'offline' ? null : h('button', { class: 'btn line', onclick: load }, 'Daten einfügen'));
+    return h('div', { class: 'empty', style: 'padding-top:32vh' }, h('h1', {}, wait ? 'Lade deinen Plan' : s === 'offline' ? 'Keine Verbindung' : 'Dein Plan ist leer'), h('p', { class: 'soft' }, wait ? 'Einen Moment.' : s === 'offline' ? 'Dein Plan erscheint hier von selbst, sobald du wieder Netz hast.' : 'Leg deine erste Übung an. Zu 19 Übungen gibt es eine 3D-Anleitung.'), wait || s === 'offline' ? null : h('button', { class: 'btn', onclick: () => edit(null, 'push') }, 'Übung anlegen'), wait || s === 'offline' ? null : h('button', { class: 'btn line', onclick: load }, 'Daten einfügen'), S.solo && s === 'local' ? h('p', { class: 'soft small' }, `In diesem Browser ${App_visits === 1 ? 'zum ersten Mal' : App_visits + '-mal'} geöffnet`) : null);
   }
 
   // one finished workout, to look at or delete
