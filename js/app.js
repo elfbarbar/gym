@@ -8,7 +8,7 @@ window.App = (() => {
   function draw(keepScroll = true) {
     const hash = location.hash.slice(1) || 'heute', y = scrollY; try { now?.leave?.(); } catch (e) { console.error(e); } UI.leave(); now = null; const next = make(hash); now = next;
     view.className = (next.full ? 'full ' : '') + (hash.startsWith('uebung-') ? 'wide' : ''); view.replaceChildren(next.el); tabs.hidden = !!next.full; const tab = hash.startsWith('uebung-') ? 'plan' : hash;
-    tabs.querySelectorAll('a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); next.enter?.(); if (hash === shown) { if (keepScroll) scrollTo(0, y); } else scrollTo(0, scrolls[hash] || 0); shown = hash;
+    tabs.querySelectorAll('a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); const t = tabs.querySelector('[aria-current]'), all = [...tabs.querySelectorAll('a')]; tabs.style.setProperty('--i', Math.max(0, all.indexOf(t))); next.enter?.(); UI.rise(view); if (hash !== shown) { view.classList.remove('in'); void view.offsetWidth; view.classList.add('in'); } if (hash === shown) { if (keepScroll) scrollTo(0, y); } else scrollTo(0, scrolls[hash] || 0); shown = hash;
   }
   addEventListener('scroll', () => { if (shown && !shown.startsWith('uebung-')) scrolls[shown] = scrollY; }, { passive: true });
   addEventListener('hashchange', () => { app.came = true; document.querySelectorAll('dialog[open]').forEach(d => d.close()); draw(); });

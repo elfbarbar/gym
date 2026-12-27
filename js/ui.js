@@ -47,13 +47,34 @@ window.UI = (() => {
     const my = ++ticket, id = motion || 'statue', poster = h('img', { class: 'poster', src: `thumbs/${id}.webp?v=4`, alt: '', onerror: e => e.target.remove() }); host.classList.add('stage', 'wait'); host.prepend(poster);
     if (!can) { host.classList.remove('wait'); return null; }
     try { stage ??= GymStage.create(); } catch (e) { console.warn(e); return null; }
-    stage.pause(); stage.onPhase = o.onPhase || null; stage.onTime = o.onTime || null; stage.onTap = o.onTap || null; stage.spin = o.spin || 0; stage.labels = o.labels !== false; stage.speed = 1; stage.tempo = o.tempo || [2.5, .6, 1.4, .6]; stage.attach(host); stage.canvas.setAttribute('aria-label', o.label || 'Athlet in 3D, mit dem Finger drehbar');
+    stage.word(o.word || ''); stage.pause(); stage.onPhase = o.onPhase || null; stage.onTime = o.onTime || null; stage.onTap = o.onTap || null; stage.spin = o.spin || 0; stage.labels = o.labels !== false; stage.speed = 1; stage.tempo = o.tempo || [2.5, .6, 1.4, .6]; stage.attach(host); stage.canvas.setAttribute('aria-label', o.label || 'Athlet in 3D, mit dem Finger drehbar');
     const paint = () => o.heat ? stage.heat(o.heat) : stage.red(...(o.red || [[], []]));
-    stage.load(id).catch(() => stage.load('statue')).then(ok => { if (!ok || my !== ticket) return; paint(); o.ready?.(stage); if (o.play !== false) stage.play(); stage.draw(); requestAnimationFrame(() => { host.classList.remove('wait'); poster.classList.add('off'); }); }).catch(e => { console.warn('stage', e); host.classList.remove('wait'); });
+    stage.load(id, o).catch(() => stage.load('statue')).then(ok => { if (!ok || my !== ticket) return; paint(); o.ready?.(stage); if (o.play !== false) stage.play(); stage.draw(); requestAnimationFrame(() => { host.classList.remove('wait'); poster.classList.add('off'); }); }).catch(e => { console.warn('stage', e); host.classList.remove('wait'); });
     return stage;
   }
   const leave = () => { ticket++; if (stage) { stage.pause(); stage.onPhase = stage.onTime = stage.onTap = null; stage.attach(null); } };
+  // a row of choices with a thumb that glides: tabs([['a', 'Name'], …], 'a', v => …) → { el, set(v) }
+  function tabs(list, now, pick, label = 'Ansicht') {
+    const thumb = h('i', { 'aria-hidden': 'true' }), btn = list.map(([v, t]) => h('button', { type: 'button', role: 'tab', onclick: () => { if (v === now) return; tick(); set(v); pick(v); } }, t)), el = h('div', { class: 'seg', role: 'tablist', 'aria-label': label, style: `--n:${list.length}` }, thumb, btn);
+    const set = v => { now = v; const i = list.findIndex(x => x[0] === v); el.style.setProperty('--i', i); btn.forEach((b, k) => b.setAttribute('aria-selected', String(k === i))); }; set(now); return { el, set, get value() { return now; } };
+  }
+  // a ruler to push with the thumb. ruler({ value, step, unit, onInput(v), onDone(v) }) → { el, set(v) }. The red needle stands still, the scale moves
+  function ruler({ value = 0, step = 2.5, max = 400, label = 'Wert', onInput, onDone }) {
+    const G = 14; let base = 0, n = 0, quiet = 0, last = null, t = 0; const strip = h('div', { class: 'strip-in' }), box = h('div', { class: 'ruler-in', tabindex: 0, role: 'slider', 'aria-label': label }, strip), el = h('div', { class: 'ruler' }, box, h('i', { class: 'needle', 'aria-hidden': 'true' }));
+    const at = i => Math.round((base + i * step) * 100) / 100, near = () => Math.max(0, Math.min(n, Math.round(box.scrollLeft / G)));
+    function build(v) { base = Math.round((v - Math.floor(v / step + 1e-6) * step) * 100) / 100; n = Math.ceil(max / step); strip.style.width = `calc(100% + ${n * G}px)`; strip.replaceChildren(...Array.from({ length: Math.floor(n / 5) + 1 }, (_, k) => h('span', { style: `left:calc(50% + ${k * 5 * G}px)` }, window.GymLogic.fmt(at(k * 5))))); }
+    function set(v, smooth) { v = v ?? 0; const i = (v - base) / step; if (n === 0 || Math.abs(i - Math.round(i)) > .01 || i < 0) build(v); last = v; quiet = performance.now() + (smooth ? 500 : 120); box.setAttribute('aria-valuenow', v); const go = () => box.scrollTo({ left: Math.round((v - base) / step) * G, behavior: smooth ? 'smooth' : 'instant' }); if (box.isConnected) go(); else requestAnimationFrame(go); }
+    box.addEventListener('scroll', () => { if (performance.now() < quiet) return; const v = at(near()); if (v !== last) { last = v; tick(); box.setAttribute('aria-valuenow', v); onInput?.(v); } clearTimeout(t); t = setTimeout(() => onDone?.(last), 160); }, { passive: true });
+    box.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0; if (d) { e.preventDefault(); const v = Math.max(0, Math.round((last + d * step) * 100) / 100); set(v); onInput?.(v); onDone?.(v); } });
+    set(value); return { el, set };
+  }
+  // a number that counts up when it comes into view
+  function count(to, { from = 0, ms = 900, fmt = v => window.GymLogic.fmt(Math.round(v)) } = {}) { const el = h('span', { class: 'count' }, fmt(to)); if (still.matches || !('IntersectionObserver' in window)) return el; const io = new IntersectionObserver(e => { if (!e[0].isIntersecting) return; io.disconnect(); const t0 = performance.now(), run = t => { const p = Math.min(1, (t - t0) / ms), q = 1 - (1 - p) ** 4; el.textContent = fmt(p === 1 ? to : from + (to - from) * q); if (p < 1) requestAnimationFrame(run); }; requestAnimationFrame(run); }); io.observe(el); return el; }
+  const still = matchMedia('(prefers-reduced-motion: reduce)'), tick = () => { try { navigator.vibrate?.(6); } catch { /* no motor */ } };
+  // parts with class rise come up one after the other as they scroll into view
+  const riser = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('up'); riser.unobserve(e.target); } }), { rootMargin: '0px 0px -6% 0px' }) : null;
+  const rise = root => root.querySelectorAll('.rise').forEach(e => { if (riser && !still.matches) riser.observe(e); else e.classList.add('up'); });
   const id = name => (name || 'x').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'uebung';
   const local = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('gym.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('gym.' + k, JSON.stringify(v)); } catch { /* private window */ } } };
-  return { h, icon, svg, star, STAR, DAY, weight, when, lib, muscles, NAMES, pic, sheet, ask, toast, hold, show, leave, get stage() { return stage; }, id, local, can };
+  return { h, icon, svg, star, STAR, DAY, weight, when, lib, muscles, NAMES, pic, sheet, ask, toast, hold, show, leave, get stage() { return stage; }, id, local, can, tabs, ruler, count, tick, rise };
 })();

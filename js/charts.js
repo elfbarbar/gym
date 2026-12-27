@@ -8,7 +8,7 @@
   const MONTHS = ["Jan.", "Feb.", "März", "April", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."];
   const MONTHS_LONG = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
   const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-  const SERIF = "Lora, Georgia, serif", SANS = '"Instrument Sans", system-ui, sans-serif';
+  const SERIF = "Archivo, 'Arial Black', sans-serif", SANS = '"Instrument Sans", system-ui, sans-serif';
   const INK = "var(--ink,#f6f4ef)", SOFT = "var(--soft,#aaa7a0)", RED = "var(--red,#ff3b30)", LINE = "var(--line,#2c2c30)";
   const GROUND = "var(--chart-bg,var(--bg,#000))", PANEL = "var(--panel,#0d0d0f)";
 
@@ -215,7 +215,7 @@
     print(true);
     if (chartResizeObserver) chartResizeObserver.observe(box);
     try {
-      const fonts = document.fonts, waiting = ["700 48px Lora", '500 13px "Instrument Sans"'].filter(f => !fonts.check(f));
+      const fonts = document.fonts, waiting = ["700 48px Archivo", '500 13px "Instrument Sans"'].filter(f => !fonts.check(f));
       if (waiting.length) Promise.all(waiting.map(f => fonts.load(f))).then(got => { known.clear(); if (got.some(g => g.length) && width) print(false); }, () => {});
     } catch (e) { /* no font loading here: the fallback faces stay */ }
     return {

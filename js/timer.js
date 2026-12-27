@@ -25,7 +25,7 @@
   'use strict';
 
   var INK = '#f6f4ef', SOFT = '#aaa7a0', LINE = '#2c2c30', RED = '#ff3b30', BG = '#000';
-  var TAU = Math.PI * 2, SERIF = 'Lora, Georgia, serif';
+  var TAU = Math.PI * 2, SERIF = 'Archivo, "Arial Black", sans-serif';
   var ROMAN = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
   var LARGE_FROM = 200;
 
@@ -587,7 +587,7 @@
     window.addEventListener('pageshow', onSeen);
     setState('idle'); measure();
     if (document.fonts && document.fonts.load) {
-      document.fonts.load('700 40px Lora', '0123456789XVI').then(function () {
+      document.fonts.load('700 40px Archivo', '0123456789XVI').then(function () {
         if (!dead && geo && form === 'large') { ring = new Ring(geo.R0, geo.u, dpr); }
         draw();
       }).catch(function () {});

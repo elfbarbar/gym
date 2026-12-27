@@ -5,7 +5,7 @@
   'use strict';
 
   const INK = '#f6f4ef', SOFT = '#aaa7a0', RED = '#ff3b30', BLACK = '#000', TAU = Math.PI * 2;
-  const SERIF = 'Lora, "Noto Serif", Georgia, serif';
+  const SERIF = 'Archivo, "Arial Black", sans-serif';
 
   // ---------- small tools ----------
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -27,11 +27,11 @@
   const frozen = () => typeof api.freeze === 'number' && api.freeze >= 0;
   const sound = name => { try { const s = window.GymSound; if (s && typeof s[name] === 'function') s[name](); } catch (e) { /* silent phone */ } };
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
-  // Lora must be there before a numeral is cut into a sprite, but nobody waits long for it
+  // Archivo must be there before a numeral is cut into a sprite, but nobody waits long for it
   function fontReady() {
     try {
-      if (!document.fonts || document.fonts.check('700 40px Lora')) return Promise.resolve();
-      return Promise.race([document.fonts.load('700 40px Lora', '0123456789,GYM'), new Promise(r => setTimeout(r, 350))]).catch(() => {});
+      if (!document.fonts || document.fonts.check('700 40px Archivo')) return Promise.resolve();
+      return Promise.race([document.fonts.load('700 40px Archivo', '0123456789,GYM'), new Promise(r => setTimeout(r, 350))]).catch(() => {});
     } catch (e) { return Promise.resolve(); }
   }
 
