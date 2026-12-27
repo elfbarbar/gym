@@ -9,14 +9,16 @@
     const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < u.length; i++) u[i] = bin.charCodeAt(i);
     return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
   }
-  const json = async id => { const r = await fetch('motions/' + id + '.json?v=4'); if (!r.ok) throw new Error('motion ' + id + ' ' + r.status); return r.json(); };
+  const json = async id => { const r = await fetch('motions/' + id + '.json?v=5'); if (!r.ok) throw new Error('motion ' + id + ' ' + r.status); return r.json(); };
   const once = (key, make) => { if (!cache.has(key)) { const p = make(); cache.set(key, p); p.catch(() => cache.delete(key)); } return cache.get(key); };
+  const pic = (name, u) => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const t = new T.Texture(i); t.anisotropy = 4; t.premultiplyAlpha = false; t.needsUpdate = true; uni[u].value = t; ok(); }; i.onerror = () => no(new Error('picture ' + name)); i.src = 'motions/' + name + '.webp?v=5'; });
+  const pics = () => Promise.all([pic('body_a', 'uTex'), pic('body_h', 'uTall')]);
   const body = () => once('#body', async () => {
-    const d = await json('body'), [bi, br, bl, bm] = await Promise.all([unpack(d.idx), unpack(d.rest), unpack(d.line), unpack(d.mus)]), n = d.f * 3, idx = new Uint16Array(n); let run = 0;
+    const d = await json('body'), [bi, br, bu, bp, bm] = await Promise.all([unpack(d.idx), unpack(d.rest), unpack(d.uv), unpack(d.part), unpack(d.mus), pics()]), n = d.f * 3, idx = new Uint16Array(n); let run = 0;
     for (let i = 0; i < n; i++) { run += (bi[i] | bi[i + n] << 8 | bi[i + 2 * n] << 16 | bi[i + 3 * n] << 24); idx[i] = run; }
-    const v = d.v, rest = new Float32Array(v * 4), at = (i, m) => { const x = br[i] | br[i + m] << 8; return (x > 32767 ? x - 65536 : x) / 32767 * SCALE; };
-    for (let i = 0; i < v; i++) { rest[i * 4] = at(i, v * 3); rest[i * 4 + 1] = at(i + v, v * 3) + UP; rest[i * 4 + 2] = at(i + 2 * v, v * 3); rest[i * 4 + 3] = (bl[i] | bl[i + v] << 8) / 65535 * SCALE; }
-    return { v, idx: new T.BufferAttribute(idx, 1), rest: new T.BufferAttribute(rest, 4), mus: bm, names: d.muscles };
+    const v = d.v, rest = new Float32Array(v * 4), uv = new Uint16Array(v * 2), at = (i, m) => { const x = br[i] | br[i + m] << 8; return (x > 32767 ? x - 65536 : x) / 32767 * SCALE; };
+    for (let i = 0; i < v; i++) { rest[i * 4] = at(i, v * 3); rest[i * 4 + 1] = at(i + v, v * 3) + UP; rest[i * 4 + 2] = at(i + 2 * v, v * 3); rest[i * 4 + 3] = bp[i]; uv[i * 2] = bu[i] | bu[i + 2 * v] << 8; uv[i * 2 + 1] = bu[i + v] | bu[i + 3 * v] << 8; }
+    return { v, idx: new T.BufferAttribute(idx, 1), rest: new T.BufferAttribute(rest, 4), uv: new T.BufferAttribute(uv, 2, true), alpha: d.alpha, mus: bm, names: d.muscles };
   });
   const motion = id => once(id, async () => {
     const d = await json(id), [bp, bn, ba] = await Promise.all([unpack(d.pos), unpack(d.nor), unpack(d.ao)]), v = d.v, m = d.n * 3 * v, frames = [];
@@ -45,7 +47,7 @@
     vec3 bodyP(){ return mix(aP0.xyz, aP1.xyz, uT) * ${SCALE.toFixed(1)} + vec3(0., ${UP.toFixed(1)}, 0.); }
     vec3 bodyN(){ return normalize(mix(oct(aN0.xy), oct(aN1.xy), uT)); }`;
   const HULL = `vec4 c = projectionMatrix * mv; vec2 d = (projectionMatrix * vec4(vn, 0.)).xy; c.xy += normalize(d + 1e-6) * uPx * 2. / uRes * c.w; gl_Position = c;`;
-  const uni = { uT: { value: 0 }, uRes: { value: new T.Vector2(800, 800) }, uPulse: { value: 0 }, uLine: { value: .2 } };
+  const uni = { uT: { value: 0 }, uRes: { value: new T.Vector2(800, 800) }, uPulse: { value: 0 }, uLine: { value: .2 }, uTex: { value: null }, uTall: { value: null } };
   const mat = (vs, fs, o = {}) => new T.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, extensions: { derivatives: true }, ...o, uniforms: { ...uni, ...(o.uniforms || {}) } });
   // the studio: a big soft key from the upper left, a cool strip on each side behind him, a faint fill. All in eye space, so the light stays with the viewer
   const STUDIO = `
@@ -60,33 +62,30 @@
       c += gloss * (vec3(1.,.98,.95) * ggx(n, v, K, rough) * .30 + vec3(.85,.93,1.) * (ggx(n, v, R, rough * 1.2) * .55 + ggx(n, v, L, rough * 1.2) * .32) + vec3(.8,.9,1.) * fres * .16) * mix(.3, 1., ao);
       return c; }
     vec3 film(vec3 c){ c *= 1.12; c = (c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14); return pow(clamp(c, 0., 1.), vec3(1. / 2.2)); }`;
-  const bodyMat = mat(`${DECODE} varying vec3 vN, vV; varying vec4 vR; varying float vRed, vAO, vH;
-    void main(){ vec3 p = bodyP(); vec4 mv = modelViewMatrix * vec4(p, 1.); vN = normalMatrix * bodyN(); vV = -mv.xyz; vR = aRest; vRed = aRed; vH = p.y; vAO = clamp(mix(aP0.w, aP1.w, uT) * 1.0039, 0., 1.); gl_Position = projectionMatrix * mv; }`,
-    `uniform float uPulse; varying vec3 vN, vV; varying vec4 vR; varying float vRed, vAO, vH; ${STUDIO}
-    float seg(float x, float a, float w, float s){ return 1. - smoothstep(w, w + s, abs(x - a)); }
-    void main(){ vec3 n = normalize(vN), v = normalize(vV), r = vR.xyz; float ax = abs(r.x), side = step(ax, .33), red = vRed, ao = vAO, h = 0., rough = .40, gloss = .62; vec3 col = vec3(.205,.192,.183);
-      float hem = .705 + r.z * .10, waist = 1.012 + r.z * .06; bool sh = ax < .33 && r.y > hem && r.y < waist, shoe = ax < .33 && r.y < .088 - r.z * .10, head = r.y > 1.60;
-      if (sh) { col = vec3(.030,.031,.034); red *= .30; rough = .62; gloss = .10; h = (noise(vec3(r.x * 26., r.y * 9., r.z * 26.)) - .5) * .0050 + sin(r.y * 2600.) * sin((r.x + r.z) * 2600.) * .00005; float band = step(waist - .036, r.y); col = mix(col, vec3(.085), band); h += band * sin(atan(r.z, r.x) * 150.) * .00010;
-        float stripe = seg(ax - .160 + (r.y - .95) * .10, 0., .0055, .001) * step(-.02, r.z + .04) * (1. - band); col = mix(col, vec3(.42), seg(r.z, -.002, .0055, .0012) * step(.10, ax) * (1. - band)); col = mix(col, vec3(.10), seg(r.y, hem + .010, .0012, .0008)); }
-      else if (shoe) { red = 0.; float sole = 1. - smoothstep(.0215, .0230, r.y); col = mix(vec3(.040,.041,.044), vec3(.46,.45,.44), sole); rough = .5; gloss = .16; h = noise(r * 420.) * .00035 * (1. - sole) + sole * sin(r.z * 700.) * .00025;
-        float top = smoothstep(.045, .06, r.y) * step(.015, r.z) * step(r.z, .105); col = mix(col, vec3(.40), top * seg(fract(r.z * 62.), .5, .16, .08) * seg(ax, .160, .020, .004)); }
-      else if (head) { vec3 q = r; float hairline = 1.752 - smoothstep(.03, -.035, q.z) * .058 - smoothstep(-.035, -.075, q.z) * .034 + ax * .06, hair = smoothstep(-.012 * step(.035, ax) - .002, .003 + .012 * step(.035, ax), q.y - hairline + (noise(r * 800.) - .5) * .006 * step(.035, ax));
-        float bx = ax - .031, by = q.y - 1.7098 + bx * bx * 9. - bx * .20, brow = seg(by, 0., .0022, .0026) * seg(bx, 0., .0165, .005) * step(.02, q.z);
-        float ex = (ax - .0300) / .0135, open = .0031 * (1. - ex * ex), ey = q.y - 1.6930 - ex * .0010, front = step(.035, q.z), eye = (1. - smoothstep(open - .0006, open + .0006, abs(ey))) * step(abs(ex), 1.) * front;
-        float lid = seg(ey, .0062 * (1. - ex * ex * .8), .0002, .0011) * step(abs(ex), 1.15) * front, lash = seg(ey, open, .0004, .0009) * step(abs(ex), 1.02) * front, iris = 1. - smoothstep(.0037, .0044, length(vec2(ax - .0298, q.y - 1.6936)));
-        float mouth = seg(q.y, 1.6402 - q.x * q.x * 1.6, .0003, .0016) * step(ax, .0215) * step(.05, q.z), lips = (1. - smoothstep(.0055, .0085, abs(q.y - 1.6402 + q.x * q.x * 5.))) * (1. - smoothstep(.018, .023, ax)) * step(.05, q.z);
-        float beard = (1. - smoothstep(1.638, 1.655, q.y + max(0., .05 - ax) * .15)) * step(-.03, q.z) * smoothstep(1.592, 1.606, q.y) * (1. - lips);
-        h += noise(r * 1000.) * .00004; col = mix(col, vec3(.17,.135,.125), lips * .7); col *= 1. - beard * (.22 + .22 * noise(r * 1500.));
-        float strand = noise(vec3(r.x * 900., r.y * 260., r.z * 260.)); col = mix(col, vec3(.018) + strand * .035, hair); h += hair * (.0015 + strand * .0012); rough = mix(rough, .5, hair); gloss = mix(gloss, .22, hair);
-        col = mix(col, vec3(.035), brow * (.75 + .25 * noise(r * 1300.))); h += brow * .0006; h -= lid * .0009; h -= mouth * .0014; ao *= 1. - mouth * .55; col *= 1. - lash * .75;
-        if (eye > 0.) { vec3 e = mix(vec3(.40), vec3(.03), iris); col = mix(col, e, eye); rough = mix(rough, .16, eye); gloss = mix(gloss, .7, eye); ao *= 1. - eye * .28 * smoothstep(-.001, .0035, ey); } }
-      else { float skin = noise(r * 700.) * .00006; float body = step(ax, .20) * step(1.0, r.y) * step(r.y, 1.42) * step(0., r.z); h += skin;
-        h -= body * .0011 * seg(r.x, 0., .0010, .012) * smoothstep(1.02, 1.05, r.y) * (1. - smoothstep(1.36, 1.41, r.y)); h -= body * .0045 * (1. - smoothstep(.0035, .0085, length(vec2(r.x, (r.y - 1.073) * .8))));
-        float nip = length(vec2(ax - .098, r.y - 1.322)); col = mix(col, vec3(.135,.112,.104), body * (1. - smoothstep(.0085, .0115, nip)) * .8); h += body * .0007 * (1. - smoothstep(.0015, .004, nip));
-        // fibres show where a muscle works
-        float fib = noise(vec3(r.x * 90., r.y * 420., r.z * 90.)); h += red * (fib - .5) * .00045; }
-      n = bump(n, -vV, h); float glow = red * (.70 + .30 * uPulse); col = mix(col, vec3(.52,.008,.004), clamp(glow * 1.15, 0., 1.)); gloss *= 1. - .55 * clamp(glow, 0., 1.); vec3 c = studio(n, v, col, rough, gloss, ao);
-      c += vec3(1.,.022,.008) * glow * (.12 + .20 * uPulse) * (.35 + .65 * pow(max(dot(n, v), 0.), 1.5)) * mix(.4, 1., ao); c += vec3(1.,.06,.03) * glow * pow(1. - max(dot(n, v), 0.), 2.5) * .35; gl_FragColor = vec4(film(c), 1.); }`);
+  // a real body: 0 skin, 1 shorts, 2 shoe, 3 eye, 4 hair, 5 brow and lash (alpha pictures come last)
+  const BODY_VS = `${DECODE} attribute vec2 aUV; varying vec2 vU; varying vec3 vN, vV; varying vec4 vR; varying float vRed, vAO;
+    void main(){ vec3 p = bodyP(); vec4 mv = modelViewMatrix * vec4(p, 1.); vN = normalMatrix * bodyN(); vV = -mv.xyz; vR = aRest; vU = aUV; vRed = aRed; vAO = clamp(mix(aP0.w, aP1.w, uT) * 1.0039, 0., 1.); gl_Position = projectionMatrix * mv; }`;
+  const bodyMat = mat(BODY_VS, `uniform float uPulse; uniform sampler2D uTex, uTall; varying vec2 vU; varying vec3 vN, vV; varying vec4 vR; varying float vRed, vAO; ${STUDIO}
+    vec3 bump2(vec3 n, vec3 pos, vec2 dh){ vec3 a = dFdx(pos), b = dFdy(pos), r1 = cross(b, n), r2 = cross(n, a); float det = dot(a, r1); vec3 g = sign(det) * (dh.x * r1 + dh.y * r2); return normalize(abs(det) * n - g); }
+    void main(){ vec3 n = normalize(vN), v = normalize(vV), r = vR.xyz; if (!gl_FrontFacing) n = -n; float part = vR.w, red = vRed, ao = vAO, rough = .42, gloss = .5, h = 0.; float t = texture2D(uTex, vU).r; vec3 col; vec2 dh = vec2(0.);
+      if (part < .5) { // skin, like a black and white photograph
+        float k = pow(t / .70, 2.4); col = vec3(.232,.219,.210) * k; vec2 q = vec2(vU.x * 2., vU.y * 2. - 1.); vec3 g = (texture2D(uTall, q).rgb - .4980) * 2.4; dh = vec2(dot(g.xy, dFdx(q)), dot(g.xy, dFdy(q))) * 1.15; ao *= 1. - .30 * smoothstep(.10, .60, -g.z);
+        float pore = noise(r * 620.); h = pore * .00005; rough = .37 + .10 * pore; gloss = .56;
+        float head = smoothstep(1.55, 1.60, r.y); red *= 1. - head; ao = mix(ao, 1., .38 * head);
+        float fib = noise(vec3(r.x * 70., r.y * 330., r.z * 70.)); h += red * (fib - .5) * .00028; }
+      else if (part < 1.5) { // shorts
+        col = vec3(.020,.0205,.022); rough = .72; gloss = .07; red *= .22; float band = smoothstep(.962, .964, r.y - .070 * clamp((.03 - r.z) / .10, 0., 1.)), fold = noise(vec3(r.x * 20., r.y * 6., r.z * 20.)); h = (fold - .5) * .0042 * (1. - band) + (noise(vec3(r.x * 46., r.y * 15., r.z * 46.)) - .5) * .0012 * (1. - band) + band * sin(atan(r.x, r.z) * 170.) * .00012 + sin(r.y * 2300.) * sin((r.x + r.z) * 2300.) * .00003;
+        col = mix(col, vec3(.050), band); col *= 1. - .5 * (1. - smoothstep(.0008, .0022, abs(r.y - .687))); h -= .0006 * (1. - smoothstep(.0008, .0022, abs(r.y - .687))); if (!gl_FrontFacing) col *= .35; }
+      else if (part < 2.5) { red = 0.; col = vec3(pow(t, 2.) * .62 + .006); rough = .46; gloss = .24; h = t * .0011; }
+      else { red = 0.; col = vec3(pow(t / .70, 2.2) * .17); rough = .12; gloss = .7; ao = mix(ao, 1., .2); }
+      dh += vec2(dFdx(h), dFdy(h)); n = bump2(n, -vV, dh);
+      // the working muscle: lit from inside, the skin stays visible
+      float glow = red * (.74 + .26 * uPulse); vec3 hot = vec3(.60,.030,.018) * (.35 + .65 * t / .70); col = mix(col, hot, clamp(glow * .92, 0., .92)); gloss *= 1. - .35 * glow;
+      vec3 c = studio(n, v, col, rough, gloss, ao); float f = max(dot(n, v), 0.); c += vec3(.95,.030,.014) * glow * (.055 + .10 * uPulse) * (.30 + .70 * f * f) * ao; c += vec3(1.,.10,.06) * glow * pow(1. - f, 3.) * .28;
+      gl_FragColor = vec4(film(c), 1.); }`, { side: T.DoubleSide });
+  const hairMat = mat(BODY_VS, `uniform sampler2D uTex; varying vec2 vU; varying vec3 vN, vV; varying vec4 vR; varying float vRed, vAO; ${STUDIO}
+    void main(){ vec4 t = texture2D(uTex, vU); if (t.a < .12) discard; vec3 n = normalize(vN), v = normalize(vV); if (!gl_FrontFacing) n = -n; float hair = step(vR.w, 4.5); vec3 col = mix(vec3(.010), vec3(.008) + t.r * t.r * .34, hair);
+      n = bump(n, -vV, t.r * .0040 * hair); gl_FragColor = vec4(film(studio(n, v, col, .50, .14 * hair, vAO)), mix(t.a * .72, smoothstep(.16, .72, t.a), hair)); }`, { side: T.DoubleSide, transparent: true, depthWrite: false });
   const bodyShadow = mat(`${DECODE} void main(){ vec3 p = bodyP(); p += vec3(.34, -1., -.30) * p.y; p.y = .002; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }`, `void main(){ gl_FragColor = vec4(0.,0.,0.,.55); }`, { transparent: true, depthWrite: false, side: T.DoubleSide, stencilWrite: true, stencilFunc: T.EqualStencilFunc, stencilRef: 0, stencilZPass: T.IncrementStencilOp });
   // colour, roughness, gloss, grain
   const GEAR = { steel: [[.21,.214,.225], .27, .95, 1], dark: [[.045,.046,.050], .36, .42, 0], pad: [[.040,.038,.038], .46, .30, 2], iron: [[.085,.086,.092], .40, .50, 3], rubber: [[.022,.022,.024], .70, .12, 2] };
@@ -162,7 +161,7 @@
     const canvas = document.createElement('canvas'); canvas.className = 'stage-canvas'; canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:pan-y;outline:none'; canvas.setAttribute('role', 'img');
     const gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true, powerPreference: 'high-performance' }); gl.outputColorSpace = T.LinearSRGBColorSpace; gl.setClearColor(0, 0); T.ColorManagement.enabled = false;
     const scene = new T.Scene(), cam = new T.PerspectiveCamera(28, 1, .1, 40), geo = new T.BufferGeometry(), figure = new T.Group(), D = dial(), K = sky(), BG = backdrop(), W = wordmark(), room = new T.Scene(); room.add(BG, W, K); scene.add(D, figure); gl.autoClear = false;
-    const mBody = new T.Mesh(geo, bodyMat), mShadow = new T.Mesh(geo, bodyShadow); [mBody, mShadow].forEach(m => m.frustumCulled = false); mBody.renderOrder = 4; mShadow.renderOrder = -1; figure.add(mShadow, mBody);
+    const mBody = new T.Mesh(geo, [bodyMat, hairMat]), mShadow = new T.Mesh(geo, bodyShadow); [mBody, mShadow].forEach(m => m.frustumCulled = false); mBody.renderOrder = 4; mShadow.renderOrder = -1; figure.add(mShadow, mBody);
     const trailG = new T.BufferGeometry(), TN = 34, trailP = new Float32Array(TN * 2 * 3), trailS = new Float32Array(TN * 2); trailG.setAttribute('position', new T.BufferAttribute(trailP, 3)); trailG.setAttribute('s', new T.BufferAttribute(trailS, 1));
     const trail = new T.Points(trailG, new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { now: { value: 0 }, k: { value: 2 } }, vertexShader: 'attribute float s; uniform float now, k; varying float on, big; void main(){ on = step(s, now + .001); big = step(abs(s - now), .5 / 33.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = (big > .5 ? 9. : 3.2) * k; }', fragmentShader: 'varying float on, big; void main(){ float d = length(gl_PointCoord - .5) * 2.; if (d > 1.) discard; if (big > .5 && d > .52 && d < .80) discard; gl_FragColor = vec4(mix(vec3(.75), vec3(1.,.231,.188), on), mix(.55, 1., on)); }' })); trail.renderOrder = 9; trail.frustumCulled = false; figure.add(trail);
     let host = null, labels = null, cur = null, gear = null, B = null, redMap = {}, az = 35, el = 8, zoom = 1, userAz = 0, userEl = 0, vAz = 0, touched = 0, s = 0, playing = false, speed = 1, tempo = [3, 1, 1.5, 1], clock = 0, lastT = 0, raf = 0, visible = true, lastPhase = '', want = null, sway = true, slow = 16, seen = 0, level = 0, target = new T.Vector3(0, .95, 0), dist = 3.2, fade = 1; const api = {};
@@ -219,7 +218,7 @@
       canvas, spin: 0, labels: true, onPhase: null, onTime: null, onTap: null,
       attach(h) { if (host === h) return api; ro.disconnect(); io.disconnect(); labels?.box.remove(); labels = null; host = h; if (!h) { canvas.remove(); visible = false; return api; } if (getComputedStyle(h).position === 'static') h.style.position = 'relative'; h.prepend(canvas); ro.observe(h); io.observe(h); visible = true; setLabels(); size(); kick(); return api; },
       async load(id, o = {}) { const { keepView } = o;
-        want = id; const [b, m] = await Promise.all([body(), motion(id)]); if (want !== id) return false; if (!B) { B = b; geo.setIndex(B.idx); geo.setAttribute('aRest', B.rest); paintRed(); }
+        want = id; const [b, m] = await Promise.all([body(), motion(id)]); if (want !== id) return false; if (!B) { B = b; geo.setIndex(B.idx); geo.setAttribute('aRest', B.rest); geo.setAttribute('aUV', B.uv); geo.clearGroups(); geo.addGroup(0, B.alpha, 0); geo.addGroup(B.alpha, B.idx.count - B.alpha, 1); paintRed(); }
         gear?.free(); gear = buildGear(m.gear); figure.add(gear.root); cur = m; clock = 0; lastPhase = ''; if (!keepView) { userAz = userEl = vAz = 0; zoom = 1; } az = m.cam.az; el = m.cam.el; dist = m.cam.dist * (o.far || 1); target.set(...m.cam.at); if (o.lift) target.y -= o.lift; D.visible = m.floor; mShadow.visible = m.floor;
         for (let h = 0; h < 2; h++) for (let i = 0; i < TN; i++) { const x = i / (TN - 1), [a, c, t] = frameAt(x), P = m.hands[a][h], Q = m.hands[c][h], o = (h * TN + i) * 3; for (let k = 0; k < 3; k++) trailP[o + k] = P[k] + (Q[k] - P[k]) * t; trailS[h * TN + i] = x; } trailG.attributes.position.needsUpdate = trailG.attributes.s.needsUpdate = true; trail.visible = m.hands.length > 1 && id !== 'statue' && api.trail !== false;
         setLabels(); pose(0); size(); kick(); return true;
